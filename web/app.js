@@ -375,19 +375,32 @@ async function startRecording() {
       : "Microphone access needs a secure page (https or localhost) in a browser that supports it.");
     return;
   }
+  // iOS pattern: create and resume the AudioContext inside the tap,
+  // before any await — after an await, Safari no longer counts the tap
+  // as a user gesture and the context can stay suspended forever.
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") { try { await audioCtx.resume(); } catch { /* retried below */ } }
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
+    // Processing-off first (cleanest snore signal); iOS Safari rejects
+    // those constraints on some versions while accepting a plain
+    // request — the microphone test uses plain, so fall back to plain.
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+    } catch {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
   } catch (err) {
     setStatus(err && err.name === "NotAllowedError"
       ? "Microphone permission was denied. Allow mic access for this page, then push the button again."
       : iosAltBrowser() ? IOS_MIC_MSG
-      : "No microphone could be opened — it may be busy in another app. Close calls/recorders, then push again.");
+      : `Microphone could not open (${err && err.name ? err.name : "error"}). It may be busy in another app — close calls/recorders, then push again.`);
+    try { audioCtx.close(); } catch { /* ignore */ }
+    audioCtx = null;
     return;
   }
-  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === "suspended") { try { await audioCtx.resume(); } catch { /* flows anyway on most browsers */ } }
+  if (audioCtx.state === "suspended") { try { await audioCtx.resume(); } catch { /* meter shows silence; status warns below */ } }
   nativeRate = audioCtx.sampleRate;
   const source = audioCtx.createMediaStreamSource(mediaStream);
   analyserNode = audioCtx.createAnalyser();
@@ -872,9 +885,13 @@ $("calibBtn").addEventListener("click", async () => {
   }
   let stream = null, ctx = null;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+    } catch {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
   } catch {
     status.textContent = "Microphone permission was denied — allow access, then start the capture again.";
     return;
