@@ -18,6 +18,14 @@ flow rule: **Nemuno**.
 - [x] Demo night for instant testing
 - [x] Windows .exe build script (PyInstaller, one file, windowed)
 
+## Web version (built Nov 27, 2026 — Ja's pivot)
+- [x] Pure static web app in `web/` — any modern browser, no build, no backend
+- [x] Login screen first: local login (salted SHA-256 in localStorage), guest/demo path, logout
+- [x] One big push button: Start Recording → Stop & Analyse
+- [x] JS port of the detector with the same constants, scoring and ratings (node tests pass, demo: 33 episodes, score 39, Loud)
+- [x] Episode WAV playback, timeline, factors/remedies, history + trends + CSV in localStorage
+- [x] Ready for GitHub Pages (https gives the mic permission a secure context)
+
 ## Later candidates
 - [ ] Start delay / stop alarm, scheduled recording
 - [ ] Remedy A/B report (mean score with vs without a remedy, auto-computed)

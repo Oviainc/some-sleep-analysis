@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nemuno — Sleep Analysis</title>
+<meta name="description" content="Nemuno: snore recording and sleep analysis that runs entirely in the browser. Local login, one push button, no data leaves the device.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-name">Nemuno</span>
+    <span class="brand-sub">Snore &amp; sleep analysis — in the browser, on the device</span>
+  </div>
+  <div class="session-box" id="sessionBox" hidden>
+    <span id="sessionLabel"></span>
+    <button type="button" id="logoutBtn" class="btn btn-ghost">Log out</button>
+  </div>
+</header>
+
+<main>
+  <!-- ============ LOGIN ============ -->
+  <section id="authView" class="card auth-card">
+    <h1>Log in</h1>
+    <p class="muted">
+      The login lives in the browser on this device only. No account server
+      exists, no password or recording ever leaves the device, and history
+      stays in local browser storage. A lost local password cannot be
+      recovered from anywhere — the guest path stays open for that case.
+    </p>
+    <form id="loginForm" autocomplete="off">
+      <label>
+        Name
+        <input type="text" id="loginName" required maxlength="40" placeholder="e.g. Alex">
+      </label>
+      <label>
+        Password
+        <input type="password" id="loginPassword" required minlength="4" placeholder="Local password">
+      </label>
+      <div class="row">
+        <button type="submit" class="btn btn-primary">Log in</button>
+        <button type="button" id="createAccountBtn" class="btn">Create local account</button>
+      </div>
+      <p class="row">
+        <button type="button" id="guestBtn" class="btn btn-ghost">Continue as guest / demo</button>
+      </p>
+      <p id="authMessage" class="message" role="status"></p>
+    </form>
+  </section>
+
+  <!-- ============ APP ============ -->
+  <section id="appView" hidden>
+    <div class="card hero-card">
+      <button type="button" id="bigButton" class="big-button">● Start Recording</button>
+      <p id="statusLine" class="status">Ready. Place the device near the bed, mic unobstructed, and keep the browser tab open.</p>
+      <div class="meter-wrap" aria-hidden="true">
+        <div id="levelMeter" class="meter"></div>
+      </div>
+      <p class="row spread">
+        <span id="elapsedLabel" class="mono">00:00:00</span>
+        <label class="inline">
+          Sensitivity
+          <input type="range" id="sensitivity" min="0.5" max="2" step="0.1" value="1">
+          <span id="sensitivityVal" class="mono">1.0</span>
+        </label>
+        <button type="button" id="demoBtn" class="btn">Run demo night</button>
+      </p>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Results</h2>
+        <p id="scoreLine" class="score">Snore Score: —</p>
+        <p id="detailLine" class="detail"></p>
+        <canvas id="timelineCanvas" class="chart" height="110"></canvas>
+        <h3>Episodes</h3>
+        <p class="muted small">Each episode carries a playable snippet, cut from the recording with a short pad on both ends. Snippets live in memory for the session and are not stored.</p>
+        <div id="episodeList" class="episode-list">
+          <p class="muted">No night analysed yet.</p>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Factors &amp; remedy tonight</h2>
+        <div id="factorList" class="factor-list"></div>
+        <label>
+          Remedy used
+          <select id="remedySelect"></select>
+        </label>
+        <label>
+          Notes
+          <textarea id="notesField" rows="3" placeholder="Anything worth remembering about the night"></textarea>
+        </label>
+        <div class="row">
+          <button type="button" id="saveNightBtn" class="btn btn-primary">Save night to history</button>
+          <button type="button" id="exportCsvBtn" class="btn">Export history CSV</button>
+        </div>
+        <p id="saveMessage" class="message" role="status"></p>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>History &amp; trends</h2>
+      <canvas id="trendCanvas" class="chart" height="70"></canvas>
+      <div class="table-wrap">
+        <table id="historyTable">
+          <thead>
+            <tr><th>Date</th><th>Score</th><th>Rating</th><th>Snoring</th><th>Loudest</th><th>Episodes</th><th>Remedy</th><th>Factors</th></tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr><td colspan="8" class="muted">No saved nights yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <p class="disclaimer">
+      Not a medical device. Flags for possible breathing interruptions are
+      prompts to talk to a clinician, never a diagnosis of sleep apnea or
+      any other condition.
+    </p>
+  </section>
+</main>
+
+<footer class="footer muted small">
+  Nemuno runs fully offline once loaded. Recordings, snippets and history
+  never leave the device.
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
