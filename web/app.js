@@ -126,6 +126,163 @@ function resampleTo16k(samples, fromSr) {
   return out;
 }
 
+
+// ---------- clip storage (IndexedDB) — one month of nights ----------
+// Only episode clips are stored, downsampled to 8 kHz WAV (~1 MB per
+// minute of snoring). Raw all-night audio is never stored: at full
+// quality a month of nights would run to gigabytes and no browser
+// quota would hold it. Retention is 31 nights, pruned automatically.
+const CLIP_DB = "nemuno-clips.v1";
+const RETENTION_MS = 31 * 24 * 3600 * 1000;
+let currentNightId = null;
+
+function openClipDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(CLIP_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      const store = db.createObjectStore("nights", { keyPath: "nightId" });
+      store.createIndex("started", "started");
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+function idbTx(db, mode, run) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("nights", mode);
+    const store = tx.objectStore("nights");
+    const out = run(store);
+    tx.oncomplete = () => resolve(out && out._value);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+function idbGetAll(db) {
+  return new Promise((resolve, reject) => {
+    const req = db.transaction("nights").objectStore("nights").getAll();
+    req.onsuccess = () => resolve(req.result || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+function downsample8k(samples) {
+  const out = new Float64Array(Math.floor(samples.length / 2));
+  for (let k = 0; k < out.length; k++) out[k] = (samples[2 * k] + samples[2 * k + 1]) / 2;
+  return out;
+}
+async function persistClips(nightId, startedIso, result, samples16k) {
+  if (!result.episodes.length) return 0;
+  const clips = result.episodes.map((e, index) => {
+    // Rolling-buffer pad: 2 s before and after every episode, cut from
+    // the full night held in memory, so clips carry the lead-in breath
+    // and the settle afterwards instead of starting mid-snore.
+    const pad = Math.floor(2 * SAMPLE_RATE);
+    const from = Math.max(0, Math.floor(e.startSec * SAMPLE_RATE) - pad);
+    const to = Math.min(samples16k.length, Math.floor(e.endSec * SAMPLE_RATE) + pad);
+    return {
+      index, startSec: e.startSec, duration: e.duration, peakDb: e.peakDb,
+      intensity: e.intensity,
+      blob: wavBlob(downsample8k(samples16k.slice(from, to)), 8000),
+    };
+  });
+  const bytes = clips.reduce((acc, c) => acc + c.blob.size, 0);
+  const db = await openClipDb();
+  await idbTx(db, "readwrite", (store) => store.put({
+    nightId, started: startedIso,
+    profile: session ? session.name : "Guest",
+    snoreScore: result.snoreScore, rating: result.rating, clips,
+  }));
+  db.close();
+  return bytes;
+}
+async function pruneOldClips() {
+  try {
+    const db = await openClipDb();
+    const all = await idbGetAll(db);
+    const cutoff = Date.now() - RETENTION_MS;
+    const old = all.filter((n) => new Date(n.started).getTime() < cutoff);
+    for (const n of old) {
+      await idbTx(db, "readwrite", (store) => store.delete(n.nightId));
+    }
+    db.close();
+    return old.length;
+  } catch { return 0; }
+}
+async function clipStats() {
+  try {
+    const db = await openClipDb();
+    const all = await idbGetAll(db);
+    db.close();
+    let bytes = 0, count = 0;
+    for (const n of all) for (const c of n.clips) { bytes += c.blob.size; count++; }
+    return { nights: all.length, clips: count, bytes,
+             avgPerNight: all.length ? bytes / all.length : 0,
+             nightsList: [...all].sort((a, b) => b.started.localeCompare(a.started)) };
+  } catch { return { nights: 0, clips: 0, bytes: 0, avgPerNight: 0, nightsList: [] }; }
+}
+async function refreshStorage() {
+  const el = $("storageInfo");
+  if (!el) return;
+  const stats = await clipStats();
+  let quotaText = "";
+  try {
+    const est = await navigator.storage.estimate();
+    const usedMb = (est.usage || 0) / 1048576;
+    const quotaMb = (est.quota || 0) / 1048576;
+    quotaText = ` Browser storage: ${usedMb.toFixed(0)} MB used of about ${quotaMb.toFixed(0)} MB available.`;
+  } catch { /* estimate unsupported */ }
+  let persistedText = "";
+  try { persistedText = (await navigator.storage.persisted()) ? " Cleanup protection is ON." : " Cleanup protection is off — the browser may clear old data under storage pressure."; } catch { /* unsupported */ }
+  const mb = (stats.bytes / 1048576).toFixed(1);
+  const projection = stats.nights
+    ? ` At the current average of ${(stats.avgPerNight / 1048576).toFixed(1)} MB per night, a full month projects to about ${(stats.avgPerNight * 31 / 1048576).toFixed(0)} MB.`
+    : " Record a first night to see the month projection.";
+  el.textContent = `Stored clips: ${stats.clips} across ${stats.nights} night(s), ${mb} MB.${projection}${quotaText}${persistedText}`;
+}
+$("persistBtn").addEventListener("click", async () => {
+  try { await navigator.storage.persist(); } catch { /* unsupported */ }
+  refreshStorage();
+});
+$("pruneBtn").addEventListener("click", async () => {
+  await pruneOldClips();
+  renderClipLibrary();
+  refreshStorage();
+});
+async function renderClipLibrary() {
+  const box = $("clipLibrary");
+  if (!box) return;
+  const stats = await clipStats();
+  box.innerHTML = "";
+  if (!stats.nights) { box.innerHTML = '<p class="hint">No stored clips yet.</p>'; return; }
+  for (const night of stats.nightsList) {
+    const bytes = night.clips.reduce((a, c) => a + c.blob.size, 0);
+    const row = document.createElement("div");
+    row.className = "episode";
+    const label = document.createElement("span");
+    label.textContent = `${night.started.slice(0, 10)} · score ${night.snoreScore} · ${night.clips.length} clips · ${(bytes / 1048576).toFixed(1)} MB`;
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "btn btn-soft"; btn.textContent = "Load clips";
+    btn.style.width = "auto";
+    const holder = document.createElement("div");
+    btn.addEventListener("click", () => {
+      holder.innerHTML = "";
+      for (const clip of night.clips) {
+        const wrap = document.createElement("div");
+        wrap.className = "episode";
+        const tag = document.createElement("span");
+        tag.textContent = `#${clip.index + 1} · ${(clip.startSec / 60).toFixed(1)} min · ${clip.intensity}`;
+        const audio = document.createElement("audio");
+        audio.controls = true;
+        audio.src = URL.createObjectURL(clip.blob);
+        wrap.append(tag, audio);
+        holder.appendChild(wrap);
+      }
+      btn.disabled = true; btn.textContent = "Loaded";
+    });
+    row.append(label, btn);
+    box.append(row, holder);
+  }
+}
+
 // ---------- recording ----------
 
 let recording = false;
@@ -259,6 +416,7 @@ function finishNight(samples16k, started) {
   const result = analyse(samples16k, SAMPLE_RATE, sensitivity);
   currentResult = result;
   currentStarted = started;
+  currentNightId = `${(session ? session.name : "Guest").toLowerCase()}-${started.toISOString()}`;
   renderResults(result, samples16k);
   setStatus(`Done. ${result.episodes.length} episode snippet(s) ready below. Save the night to keep the numbers in history.`);
 }
@@ -318,7 +476,7 @@ function renderEpisodes(result, samples16k) {
   result.episodes.forEach((e, index) => {
     const row = document.createElement("div");
     row.className = "episode";
-    const pad = Math.floor(0.5 * SAMPLE_RATE);
+    const pad = Math.floor(2 * SAMPLE_RATE); // rolling buffer: 2 s pre/post roll
     const from = Math.max(0, Math.floor(e.startSec * SAMPLE_RATE) - pad);
     const to = Math.min(samples16k.length, Math.floor(e.endSec * SAMPLE_RATE) + pad);
     const url = URL.createObjectURL(wavBlob(samples16k.slice(from, to)));
@@ -334,6 +492,13 @@ function renderEpisodes(result, samples16k) {
     row.append(badge, label, audio);
     list.appendChild(row);
   });
+  // Persist the night's clips for the month (IndexedDB), then refresh
+  // the storage meter and the clip library.
+  if (currentNightId && currentStarted) {
+    persistClips(currentNightId, currentStarted.toISOString(), result, samples16k)
+      .then(() => { refreshStorage(); renderClipLibrary(); })
+      .catch(() => { /* storage full or blocked — session playback still works */ });
+  }
 }
 
 // ---------- demo night ----------
@@ -515,3 +680,4 @@ for (const el of document.querySelectorAll("[data-goto]")) {
 // above; boot restores the saved profile, or starts as Guest — the app
 // is open to anyone, with no login gate.
 restoreSession();
+pruneOldClips().then(() => { refreshStorage(); renderClipLibrary(); });

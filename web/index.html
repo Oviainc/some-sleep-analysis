@@ -117,6 +117,11 @@
         </table>
       </div>
       <button type="button" id="exportCsvBtn" class="btn btn-soft">Export history CSV</button>
+      <div class="sheet">
+        <h2>Saved recordings — last 31 nights</h2>
+        <p class="hint">Episode clips (with a 2-second buffer before and after each snore) are stored on this device for a month, then removed automatically. Tap a night to load its clips.</p>
+        <div id="clipLibrary" class="episode-list"><p class="hint">No stored clips yet.</p></div>
+      </div>
     </section>
 
     <!-- ======== REMEDIES ======== -->
@@ -157,6 +162,13 @@
         <button type="button" id="guestBtn" class="btn btn-soft">Continue as Guest</button>
         <p id="authMessage" class="message" role="status"></p>
         <p class="hint">No password, no account server, nothing to recover: names, recordings and history live in this browser on this device only, and never leave it.</p>
+      </div>
+      <div class="sheet">
+        <h2>Storage — one month of nights</h2>
+        <p id="storageInfo" class="hint">Checking storage…</p>
+        <button type="button" id="persistBtn" class="btn btn-soft">Protect storage from browser cleanup</button>
+        <button type="button" id="pruneBtn" class="btn btn-soft">Remove clips older than 31 nights</button>
+        <p class="hint">How a month fits: only episode clips are kept — never the raw all-night audio, which would run to gigabytes. Clips are stored at telephone quality (8 kHz), about 1 MB per minute of snoring. A typical night lands at 2–8 MB, so 31 nights project to roughly 60–250 MB — well inside browser storage on a normal device, especially with cleanup protection on.</p>
       </div>
     </section>
 
