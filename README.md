@@ -1,0 +1,63 @@
+# Nemuno — Sleep Analysis for Windows
+
+A SnoreLab-style snore recorder and sleep analysis app, rebuilt for
+**Windows desktop** instead of a phone. Place a laptop (or the Alienware
+with a USB mic near the bed), press record, and get a morning report.
+
+All processing is **local**. No account, no cloud, no subscription.
+Recordings and history never leave the PC.
+
+## What it does
+
+| SnoreLab concept | Nemuno on Windows |
+|---|---|
+| Snore detection | Low-frequency rhythmic burst detection, adaptive to the room's noise floor |
+| Snore Score | 0–100+ score: % of night snoring weighted by loudness (Quiet / Light / Loud / Epic) |
+| Sound samples | One WAV snippet saved per episode (or full-night WAV mode) |
+| Timeline | Full-night chart coloured by episode intensity, click an episode to play it |
+| Breathing analysis | Breathing-rate estimate from episode rhythm + flags for possible long interruptions* |
+| Remedy testing | Log a remedy per night and compare scores across nights in Trends |
+| Lifestyle factors | Alcohol, congestion, late meal, side sleeping, etc. logged per night |
+| Trends & history | Score chart, history table, CSV export |
+| Phone by the bed | Replaced by the PC already in the house — bigger mic choice, unlimited storage, screen can be off |
+
+\* Not a medical device. Interruption flags are a prompt to speak with a
+clinician, never a diagnosis of sleep apnea or any other condition.
+
+## Run without building (Windows)
+
+```bat
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python run_nemuno.py
+```
+
+Press **Run demo night** first — a simulated 3-minute night shows the
+full results, timeline, episode playback and history flow.
+
+## Build a single .exe (Windows)
+
+Double-click `build_windows.bat`. Output: `dist\Nemuno.exe`.
+Copy that file anywhere and run it. Data is stored in `%APPDATA%\Nemuno`
+(SQLite history + per-night WAV folders).
+
+## Tips for a good recording
+
+- Mic 30–100 cm from the pillow, not under bedding, away from a fan pointed at it.
+- Keep the PC awake: Settings → Power → Sleep = Never (screen can turn off).
+- Sensitivity: raise it in a quiet room, lower it with a partner / TV in earshot.
+
+## Project layout
+
+- `nemuno/detector.py` — detection, scoring, breathing estimates (pure numpy, fully testable)
+- `nemuno/app.py` — Windows GUI (Tkinter), recording, playback, trends
+- `nemuno/storage.py` — local SQLite history
+- `tests/test_detector.py` — synthetic snore / silence / fan / hiss tests
+
+## Tests
+
+```bash
+pip install numpy
+python tests/test_detector.py
+```
