@@ -42,7 +42,8 @@ Original Nemuno branding and copy throughout.
   analysis pass, then it is **discarded**. Nothing audio is ever stored.
 - What is kept is **text**: the night summary (history) plus one log
   point per episode (time, duration, peak dB, intensity). A night is a
-  few KB; log points are kept for a year and export to CSV from Trends.
+  few KB; log points are kept forever (no automatic pruning) and
+  export to CSV from Trends.
 
 **Try a demo night** (Record tab) generates a simulated 3-minute night
 and runs the same detector over the result — the fastest way to see a

@@ -120,7 +120,7 @@
       <button type="button" id="exportCsvBtn" class="btn btn-soft">Export history CSV</button>
       <div class="sheet">
         <h2>Log points</h2>
-        <p class="hint">Every episode from every night, as text. Tap a night to see its points.</p>
+        <p class="hint">Every episode from every night, as text, kept forever. The most recent 31 nights are listed here; all of them are in the CSV export. Tap a night to see its points.</p>
         <div id="logLibrary" class="episode-list"><p class="hint">No log points yet.</p></div>
         <button type="button" id="exportLogBtn" class="btn btn-soft">Export log points CSV</button>
       </div>
@@ -169,8 +169,8 @@
         <h2>Storage — buffer + log points only</h2>
         <p id="storageInfo" class="hint">Checking storage…</p>
         <button type="button" id="persistBtn" class="btn btn-soft">Protect storage from browser cleanup</button>
-        <button type="button" id="pruneBtn" class="btn btn-soft">Remove log points older than a year</button>
-        <p class="hint">How it works: analysis runs at 4 kHz — the lowest sample rate with verified-identical results (snoring lives under 500 Hz). Audio exists only in the rolling buffer during the night and the analysis pass, then it is discarded. What is kept is text: a summary plus one log point per episode, a few KB per night. A month of nights is a few hundred KB; a full year still fits easily, so log points are kept for a year.</p>
+        <button type="button" id="pruneBtn" class="btn btn-soft">Delete all log points…</button>
+        <p class="hint">How it works: analysis runs at 4 kHz — the lowest sample rate with verified-identical results (snoring lives under 500 Hz). Audio exists only in the rolling buffer during the night and the analysis pass, then it is discarded. What is kept is text: a summary plus one log point per episode, a few KB per night. A month of nights is a few hundred KB, so log points are kept forever — no automatic deletion; they leave only if the data is deleted by hand or the browser storage is cleared.</p>
       </div>
     </section>
 

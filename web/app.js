@@ -123,8 +123,10 @@ function resampleToAnalysis(samples, fromSr) {
 // (rawChunks, then the resampled pass) and is discarded as soon as the
 // analysis has produced its log points. What persists is text: one
 // point per episode {t, dur, peak, intensity} plus the night summary
-// in history. A night is a few KB, so a year of points is kept.
-const LOG_RETENTION_MS = 366 * 24 * 3600 * 1000;
+// in history. A night is a few KB, so points are kept forever.
+// Retention: forever. Log points are a few KB per night, so no
+// automatic pruning exists — points leave only when the user deletes
+// them (button below) or clears the browser's site data.
 let currentNightId = null;
 
 function logKey() {
@@ -147,11 +149,6 @@ function saveLogPoints(nightId, startedIso, result) {
   });
   try { localStorage.setItem(logKey(), JSON.stringify(nights)); } catch { /* storage full — history summary still saved separately */ }
 }
-function pruneLogPoints() {
-  const cutoff = Date.now() - LOG_RETENTION_MS;
-  const kept = loadLogNights().filter((n) => new Date(n.started).getTime() >= cutoff);
-  try { localStorage.setItem(logKey(), JSON.stringify(kept)); } catch { /* ignore */ }
-}
 function refreshStorage() {
   const el = $("storageInfo");
   if (!el) return;
@@ -170,7 +167,11 @@ $("persistBtn").addEventListener("click", async () => {
   try { await navigator.storage.persist(); } catch { /* unsupported */ }
   refreshStorage();
 });
-$("pruneBtn").addEventListener("click", () => { pruneLogPoints(); renderLogLibrary(); refreshStorage(); });
+$("pruneBtn").addEventListener("click", () => {
+  if (!window.confirm("Delete ALL stored log points for this profile? Night summaries in history stay.")) return;
+  try { localStorage.removeItem(logKey()); } catch { /* ignore */ }
+  renderLogLibrary(); refreshStorage();
+});
 
 function renderLogLibrary() {
   const box = $("logLibrary");
@@ -595,4 +596,4 @@ for (const el of document.querySelectorAll("[data-goto]")) {
 // above; boot restores the saved profile, or starts as Guest — the app
 // is open to anyone, with no login gate.
 restoreSession();
-pruneLogPoints(); refreshStorage(); renderLogLibrary();
+refreshStorage(); renderLogLibrary();
