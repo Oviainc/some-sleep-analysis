@@ -145,8 +145,14 @@ $("micTestBtn").addEventListener("click", async () => {
   out.textContent = "Listening for 3 seconds — speak or tap near the mic…";
   let stream = null, ctx = null;
   try {
+    // Same iOS rule as Start: the audio engine must be created and
+    // resumed inside the tap, before the await — created after it, the
+    // context stays suspended, the analyser reads zeros, and a working
+    // microphone falsely reports "heard almost nothing".
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") { try { await ctx.resume(); } catch { /* retried after connect */ } }
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    ctx = new AudioContext();
+    if (ctx.state === "suspended") { try { await ctx.resume(); } catch { /* verdict below names it */ } }
     const srcNode = ctx.createMediaStreamSource(stream);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
@@ -163,7 +169,9 @@ $("micTestBtn").addEventListener("click", async () => {
       tick();
     });
     const db = peak > 0 ? (20 * Math.log10(peak)).toFixed(1) : "-inf";
-    out.textContent = peak > 0.01
+    out.textContent = ctx.state === "suspended"
+      ? "The microphone opened, but the browser kept the audio engine suspended — tap the test button once more; if it repeats, close the tab and reopen the link."
+      : peak > 0.01
       ? `Microphone works — loudest moment ${db} dB (relative). Start will record.`
       : "Microphone opened but heard almost nothing — check the mic is not muted or covered, then test again.";
   } catch (err) {
@@ -900,6 +908,7 @@ $("calibBtn").addEventListener("click", async () => {
   $("calibBtn").disabled = true;
   try {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") { try { await ctx.resume(); } catch { /* capture reads empty and says so */ } }
     const source = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(4096, 1, 1);
     const chunks = [];
