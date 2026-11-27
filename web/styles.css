@@ -213,3 +213,8 @@ th { color: var(--muted); font-weight: 600; }
 .btn:active { transform: scale(0.97); }
 .record-btn:active { transform: scale(0.96); }
 .tab:active { opacity: 0.7; }
+
+.name-row { display: flex; gap: 8px; }
+.name-row input { flex: 1; }
+.name-row .btn { white-space: nowrap; }
+.select { width: 100%; padding: 10px; border-radius: 10px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); }

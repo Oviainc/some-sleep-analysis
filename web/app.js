@@ -56,7 +56,40 @@ function setSession(next) {
   session = next;
   localStorage.setItem(SESSION_KEY, JSON.stringify(next));
   $("sessionLabel").textContent = next.guest ? "Guest" : next.name;
+  if ($("recName")) $("recName").value = next.guest ? "" : next.name;
+  if ($("profileName")) $("profileName").value = next.guest ? "" : next.name;
+  refreshFollowList();
   renderHistory();
+  if (typeof renderLogLibrary === "function") renderLogLibrary();
+  if (typeof refreshStorage === "function") refreshStorage();
+}
+
+// Every name that already has data on this device, plus the current one.
+function knownNames() {
+  const names = new Set(["guest"]);
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i) || "";
+      const m = k.match(/^nemuno\.(?:history|logs)\.(.+)$/);
+      if (m) names.add(m[1]);
+    }
+  } catch { /* storage unavailable */ }
+  if (session) names.add(session.name.toLowerCase());
+  return [...names];
+}
+
+function refreshFollowList() {
+  const sel = $("followSelect");
+  if (!sel) return;
+  const current = session ? session.name.toLowerCase() : "guest";
+  sel.innerHTML = "";
+  for (const n of knownNames()) {
+    const opt = document.createElement("option");
+    opt.value = n;
+    opt.textContent = n === "guest" ? "Guest" : n.charAt(0).toUpperCase() + n.slice(1);
+    if (n === current) opt.selected = true;
+    sel.appendChild(opt);
+  }
 }
 
 function restoreSession() {
@@ -83,6 +116,65 @@ $("profileBtn").addEventListener("click", () => {
 $("guestBtn").addEventListener("click", () => {
   setSession({ name: "Guest", guest: true });
   profileMessage("Guest profile active.", true);
+});
+
+
+// ---------- record-screen name + follow + mic test ----------
+
+$("recNameBtn").addEventListener("click", () => {
+  const name = $("recName").value.trim();
+  if (!name) { $("recNameMsg").textContent = "Type a name first, or keep sleeping as Guest."; return; }
+  setSession({ name, guest: false });
+  $("recNameMsg").textContent = `Saving under ${name} — every night from Start now lands in that history.`;
+});
+
+$("followSelect").addEventListener("change", () => {
+  const n = $("followSelect").value;
+  if (n === "guest") setSession({ name: "Guest", guest: true });
+  else setSession({ name: n.charAt(0).toUpperCase() + n.slice(1), guest: false });
+});
+
+$("micTestBtn").addEventListener("click", async () => {
+  const out = $("micTestStatus");
+  if (recording) { out.textContent = "A recording is running — the microphone is already working."; return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    out.textContent = "This browser cannot reach a microphone at all (common inside in-app browsers — open the link in Chrome, Edge, Firefox or Safari proper). Start cannot work here.";
+    return;
+  }
+  out.textContent = "Listening for 3 seconds — speak or tap near the mic…";
+  let stream = null, ctx = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    ctx = new AudioContext();
+    const srcNode = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    srcNode.connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    let peak = 0;
+    const t0 = performance.now();
+    await new Promise((resolve) => {
+      const tick = () => {
+        analyser.getFloatTimeDomainData(buf);
+        for (const v of buf) peak = Math.max(peak, Math.abs(v));
+        if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else resolve();
+      };
+      tick();
+    });
+    const db = peak > 0 ? (20 * Math.log10(peak)).toFixed(1) : "-inf";
+    out.textContent = peak > 0.01
+      ? `Microphone works — loudest moment ${db} dB (relative). Start will record.`
+      : "Microphone opened but heard almost nothing — check the mic is not muted or covered, then test again.";
+  } catch (err) {
+    out.textContent = err && err.name === "NotAllowedError"
+      ? "Microphone permission is denied for this site — allow the microphone in the browser site settings, then test again. That denial is what makes Start look dead."
+      : err && err.name === "NotFoundError"
+        ? "No microphone found on this device."
+        : "Microphone is busy or unavailable — close other apps using it (calls, recorders), then test again.";
+  } finally {
+    if (stream) for (const t of stream.getTracks()) t.stop();
+    if (ctx) ctx.close();
+  }
 });
 
 // ---------- factors & remedies ----------

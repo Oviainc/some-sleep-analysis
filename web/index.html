@@ -29,6 +29,24 @@
       <h1 class="headline">Record your snoring</h1>
       <p class="sub">Press start, place the device next to the bed.<br>No wearable needed.</p>
 
+      <div class="sheet">
+        <h2>Recording for</h2>
+        <div class="name-row">
+          <input type="text" id="recName" placeholder="Name — e.g. Ja" autocomplete="off">
+          <button type="button" id="recNameBtn" class="btn btn-primary">Use this name</button>
+        </div>
+        <p id="recNameMsg" class="hint">Nights, scores and log points save under this name, so each sleeper on this device keeps a separate history.</p>
+        <label class="slider-row"><span>Follow a sleeper</span></label>
+        <select id="followSelect" class="select"></select>
+        <p class="hint">Switching the name switches whose nights Trends and the log library show — that is how a partner or a parent follows along.</p>
+      </div>
+
+      <div class="sheet">
+        <h2>Microphone check</h2>
+        <button type="button" id="micTestBtn" class="btn btn-soft">Test microphone (3 seconds)</button>
+        <p id="micTestStatus" class="hint">If Start ever seems dead, run this test — the result names the problem: permission denied, no microphone found, or the mic busy in another app.</p>
+      </div>
+
       <div class="dial-wrap">
         <div class="pulse" aria-hidden="true"></div>
         <button type="button" id="bigButton" class="record-btn" aria-label="Start recording">
