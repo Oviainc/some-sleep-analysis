@@ -2,108 +2,110 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Nemuno — Sleep Analysis</title>
-<meta name="description" content="Nemuno: snore recording and sleep analysis that runs entirely in the browser. Local login, one push button, no data leaves the device.">
+<meta name="description" content="Nemuno: record your snoring in any browser. One button, your Snore Score in the morning, everything stays on the device.">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
-<header class="topbar">
-  <div class="brand">
-    <span class="brand-name">Nemuno</span>
-    <span class="brand-sub">Snore &amp; sleep analysis — in the browser, on the device</span>
-  </div>
-  <div class="session-box" id="sessionBox" hidden>
-    <span id="sessionLabel"></span>
-    <button type="button" id="logoutBtn" class="btn btn-ghost">Log out</button>
-  </div>
-</header>
+<div class="phone">
 
-<main>
-  <!-- ============ LOGIN ============ -->
-  <section id="authView" class="card auth-card">
-    <h1>Log in</h1>
-    <p class="muted">
-      The login lives in the browser on this device only. No account server
-      exists, no password or recording ever leaves the device, and history
-      stays in local browser storage. A lost local password cannot be
-      recovered from anywhere — the guest path stays open for that case.
-    </p>
-    <form id="loginForm" autocomplete="off">
-      <label>
-        Name
-        <input type="text" id="loginName" required maxlength="40" placeholder="e.g. Alex">
-      </label>
-      <label>
-        Password
-        <input type="password" id="loginPassword" required minlength="4" placeholder="Local password">
-      </label>
-      <div class="row">
-        <button type="submit" class="btn btn-primary">Log in</button>
-        <button type="button" id="createAccountBtn" class="btn">Create local account</button>
-      </div>
-      <p class="row">
-        <button type="button" id="guestBtn" class="btn btn-ghost">Continue as guest / demo</button>
-      </p>
-      <p id="authMessage" class="message" role="status"></p>
-    </form>
-  </section>
-
-  <!-- ============ APP ============ -->
-  <section id="appView" hidden>
-    <div class="card hero-card">
-      <button type="button" id="bigButton" class="big-button">● Start Recording</button>
-      <p id="statusLine" class="status">Ready. Place the device near the bed, mic unobstructed, and keep the browser tab open.</p>
-      <div class="meter-wrap" aria-hidden="true">
-        <div id="levelMeter" class="meter"></div>
-      </div>
-      <p class="row spread">
-        <span id="elapsedLabel" class="mono">00:00:00</span>
-        <label class="inline">
-          Sensitivity
-          <input type="range" id="sensitivity" min="0.5" max="2" step="0.1" value="1">
-          <span id="sensitivityVal" class="mono">1.0</span>
-        </label>
-        <button type="button" id="demoBtn" class="btn">Run demo night</button>
-      </p>
+  <header class="appbar">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="30" height="30"><path d="M32 6a17 17 0 1 0 10 26A19 19 0 0 1 32 6z" fill="#8ab6ff"/><circle cx="34" cy="10" r="2.2" fill="#ffd97a"/><circle cx="40" cy="18" r="1.6" fill="#ffd97a"/></svg>
     </div>
+    <div class="appbar-title">Nemuno</div>
+    <button type="button" class="profile-chip" data-goto="profile">
+      <span id="sessionLabel">Guest</span>
+    </button>
+  </header>
 
-    <div class="grid">
-      <section class="card">
-        <h2>Results</h2>
-        <p id="scoreLine" class="score">Snore Score: —</p>
-        <p id="detailLine" class="detail"></p>
+  <main class="screens">
+
+    <!-- ======== RECORD ======== -->
+    <section class="screen active" data-screen="record">
+      <p class="hello">Good evening.</p>
+      <h1 class="headline">Record your snoring</h1>
+      <p class="sub">Press start, place the device next to the bed.<br>No wearable. No calibration.</p>
+
+      <div class="dial-wrap">
+        <div class="pulse" aria-hidden="true"></div>
+        <button type="button" id="bigButton" class="record-btn" aria-label="Start recording">
+          <span class="rec-icon" aria-hidden="true"></span>
+          <span class="rec-text">Start</span>
+        </button>
+      </div>
+      <p id="elapsedLabel" class="timer mono">00:00:00</p>
+      <p id="statusLine" class="status">Ready when the room is quiet.</p>
+      <div class="meter-wrap" aria-hidden="true"><div id="levelMeter" class="meter"></div></div>
+
+      <div class="sheet">
+        <label class="slider-row">
+          <span>Microphone sensitivity</span>
+          <span id="sensitivityVal" class="mono accent">1.0</span>
+        </label>
+        <input type="range" id="sensitivity" min="0.5" max="2" step="0.1" value="1">
+        <button type="button" id="demoBtn" class="btn btn-soft">▶&nbsp; Try a demo night</button>
+        <p class="hint">Demo runs a simulated 3-minute night through the same analysis — the fastest way to see a morning report.</p>
+      </div>
+    </section>
+
+    <!-- ======== RESULTS ======== -->
+    <section class="screen" data-screen="results">
+      <h1 class="headline small">Last night</h1>
+
+      <div class="score-card">
+        <svg class="dial" viewBox="0 0 200 200" role="img" aria-label="Snore Score dial">
+          <defs>
+            <linearGradient id="dialGrad" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0%" stop-color="#2dd4bf"/>
+              <stop offset="55%" stop-color="#8ab6ff"/>
+              <stop offset="100%" stop-color="#b78aff"/>
+            </linearGradient>
+          </defs>
+          <circle cx="100" cy="100" r="84" class="dial-track"/>
+          <circle cx="100" cy="100" r="84" class="dial-ring" id="scoreDialRing"/>
+        </svg>
+        <div class="dial-centre">
+          <div id="scoreDialNum" class="dial-num">—</div>
+          <div class="dial-label">Snore Score</div>
+          <div id="ratingBadge" class="rating">No night yet</div>
+        </div>
+      </div>
+      <p id="scoreLine" class="score-line">Record a night or run the demo to see a score.</p>
+      <p id="detailLine" class="detail"></p>
+
+      <div class="tiles">
+        <div class="tile"><div class="tile-num" id="statSnoring">—</div><div class="tile-label">Snoring</div></div>
+        <div class="tile"><div class="tile-num" id="statEpisodes">—</div><div class="tile-label">Episodes</div></div>
+        <div class="tile"><div class="tile-num" id="statLoudest">—</div><div class="tile-label">Loudest</div></div>
+        <div class="tile"><div class="tile-num" id="statBreath">—</div><div class="tile-label">Breaths / min</div></div>
+      </div>
+      <p class="flags" id="statFlags"></p>
+
+      <div class="sheet">
+        <h2>Night chart</h2>
         <canvas id="timelineCanvas" class="chart" height="110"></canvas>
-        <h3>Episodes</h3>
-        <p class="muted small">Each episode carries a playable snippet, cut from the recording with a short pad on both ends. Snippets live in memory for the session and are not stored.</p>
+        <p class="hint">Every bar is a snoring episode — height is loudness, colour runs green → amber → red.</p>
+      </div>
+
+      <div class="sheet">
+        <h2>Snore recordings</h2>
         <div id="episodeList" class="episode-list">
-          <p class="muted">No night analysed yet.</p>
+          <p class="hint">No night analysed yet.</p>
         </div>
-      </section>
+      </div>
+    </section>
 
-      <section class="card">
-        <h2>Factors &amp; remedy tonight</h2>
-        <div id="factorList" class="factor-list"></div>
-        <label>
-          Remedy used
-          <select id="remedySelect"></select>
-        </label>
-        <label>
-          Notes
-          <textarea id="notesField" rows="3" placeholder="Anything worth remembering about the night"></textarea>
-        </label>
-        <div class="row">
-          <button type="button" id="saveNightBtn" class="btn btn-primary">Save night to history</button>
-          <button type="button" id="exportCsvBtn" class="btn">Export history CSV</button>
-        </div>
-        <p id="saveMessage" class="message" role="status"></p>
-      </section>
-    </div>
-
-    <section class="card">
-      <h2>History &amp; trends</h2>
-      <canvas id="trendCanvas" class="chart" height="70"></canvas>
+    <!-- ======== TRENDS ======== -->
+    <section class="screen" data-screen="trends">
+      <h1 class="headline small">Trends</h1>
+      <p class="sub left">Compare nights, remedies and lifestyle factors over time.</p>
+      <div class="sheet">
+        <canvas id="trendCanvas" class="chart" height="80"></canvas>
+      </div>
+      <div id="historyCards" class="history-cards"></div>
       <div class="table-wrap">
         <table id="historyTable">
           <thead>
@@ -114,20 +116,61 @@
           </tbody>
         </table>
       </div>
+      <button type="button" id="exportCsvBtn" class="btn btn-soft">Export history CSV</button>
     </section>
 
-    <p class="disclaimer">
-      Not a medical device. Flags for possible breathing interruptions are
-      prompts to talk to a clinician, never a diagnosis of sleep apnea or
-      any other condition.
-    </p>
-  </section>
-</main>
+    <!-- ======== REMEDIES ======== -->
+    <section class="screen" data-screen="remedies">
+      <h1 class="headline small">Tonight’s factors</h1>
+      <p class="sub left">Tap what applies, pick a remedy, then save the night after the morning report.</p>
+      <div class="sheet">
+        <h2>Factors</h2>
+        <div id="factorList" class="chips"></div>
+        <label class="field">
+          <span>Remedy used</span>
+          <select id="remedySelect"></select>
+        </label>
+        <label class="field">
+          <span>Notes</span>
+          <textarea id="notesField" rows="3" placeholder="Anything worth remembering about the night"></textarea>
+        </label>
+        <button type="button" id="saveNightBtn" class="btn btn-primary">Save night to history</button>
+        <p id="saveMessage" class="message" role="status"></p>
+      </div>
+      <div class="sheet">
+        <h2>Discover solutions</h2>
+        <p class="hint">Remedies change scores — that is the experiment. Run a few nights with one remedy, a few without, and let Trends show the difference. Nasal strips help nose-driven snoring; side sleeping helps back-driven snoring; alcohol close to bedtime reliably makes scores worse.</p>
+      </div>
+      <p class="disclaimer">Not a medical device. Flags for possible breathing interruptions are prompts to talk to a clinician, never a diagnosis of sleep apnea or any other condition.</p>
+    </section>
 
-<footer class="footer muted small">
-  Nemuno runs fully offline once loaded. Recordings, snippets and history
-  never leave the device.
-</footer>
+    <!-- ======== PROFILE ======== -->
+    <section class="screen" data-screen="profile">
+      <h1 class="headline small">Profile</h1>
+      <p class="sub left">Anyone can use Nemuno — the app is already open as Guest. Add a name only to keep a separate history on a shared device.</p>
+      <div class="sheet">
+        <label class="field">
+          <span>Your name</span>
+          <input type="text" id="profileName" maxlength="40" placeholder="e.g. Alex" autocomplete="name">
+        </label>
+        <button type="button" id="profileBtn" class="btn btn-primary">Use this name</button>
+        <button type="button" id="guestBtn" class="btn btn-soft">Continue as Guest</button>
+        <p id="authMessage" class="message" role="status"></p>
+        <p class="hint">No password, no account server, nothing to recover: names, recordings and history live in this browser on this device only, and never leave it.</p>
+      </div>
+    </section>
+
+  </main>
+
+  <nav class="tabbar" aria-label="Main">
+    <button type="button" class="tab active" data-goto="record"><span class="tab-ico">●</span>Record</button>
+    <button type="button" class="tab" data-goto="results"><span class="tab-ico">◐</span>Results</button>
+    <button type="button" class="tab" data-goto="trends"><span class="tab-ico">↗</span>Trends</button>
+    <button type="button" class="tab" data-goto="remedies"><span class="tab-ico">✚</span>Remedies</button>
+    <button type="button" class="tab" data-goto="profile"><span class="tab-ico">☺</span>Profile</button>
+  </nav>
+
+</div>
 
 <script type="module" src="app.js"></script>
 </body>

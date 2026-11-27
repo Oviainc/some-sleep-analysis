@@ -1,4 +1,5 @@
-// Nemuno web app — local login, one-button recording, browser-side analysis.
+// Nemuno web app — open to anyone (Guest by default, optional name profile),
+// one-button recording, browser-side analysis.
 // Everything runs on the device: microphone audio, snippets, login data and
 // history never leave the browser.
 import { SAMPLE_RATE, analyse, demoNight } from "./detector.js";
@@ -9,129 +10,50 @@ const REMEDIES = ["None", "Nasal strips", "Nasal dilator", "Mouth tape",
   "Chin strap", "Positional pillow", "Humidifier", "Other"];
 const INTENSITY_COLOURS = { Quiet: "#3a7d44", Light: "#7fb069", Loud: "#e0a458", Epic: "#d64545" };
 
-const USERS_KEY = "nemuno.users.v1";
-const SESSION_KEY = "nemuno.session.v1";
 
 // ---------- tiny DOM helpers ----------
 const $ = (id) => document.getElementById(id);
-const authView = $("authView");
-const appView = $("appView");
-const sessionBox = $("sessionBox");
 
-// ---------- local login ----------
-// Storage shape: localStorage[nemuno.users.v1] = { "<name>": {salt, hash, created} }
-// Passwords are hashed with SHA-256 (salted) through crypto.subtle when the
-// browser exposes it (https pages and localhost do). The login exists to
-// separate people sharing one browser and to gate the history view — with
-// no server, a determined person with device access can clear it, and the
-// UI copy says the login is local for exactly that reason.
+// ---------- profile (open access) ----------
+// Anyone can use Nemuno: the app boots straight into a Guest session, no
+// gate, no password, no account server. A name is optional and only
+// separates histories on a shared device. Names live in localStorage on
+// this device; nothing is sent anywhere.
 
-function loadUsers() {
-  try { return JSON.parse(localStorage.getItem(USERS_KEY) || "{}"); } catch { return {}; }
-}
-function saveUsers(users) {
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
-}
-function randomHex(bytes) {
-  const buf = new Uint8Array(bytes);
-  crypto.getRandomValues(buf);
-  return Array.from(buf, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-function bufferToHex(buf) {
-  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-async function hashPassword(salt, password) {
-  const text = `${salt}:${password}`;
-  if (crypto.subtle && window.isSecureContext) {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-    return bufferToHex(digest);
-  }
-  // Fallback for non-secure contexts where subtle crypto is unavailable:
-  // a plain FNV-1a style mix. Weaker, and used only so the flow still works
-  // from a plain http LAN address; the login is a local gate either way.
-  let h1 = 0x811c9dc5;
-  let h2 = 0x1000193;
-  for (let k = 0; k < text.length; k++) {
-    h1 = Math.imul(h1 ^ text.charCodeAt(k), 0x01000193) >>> 0;
-    h2 = Math.imul(h2 + text.charCodeAt(k), 0x85ebca6b) >>> 0;
-  }
-  return `fnv-${h1.toString(16)}-${h2.toString(16)}`;
-}
-
+const SESSION_KEY = "nemuno.session.v2";
 let session = null; // { name, guest }
 
 function setSession(next) {
   session = next;
-  if (next) {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(next));
-    authView.hidden = true;
-    appView.hidden = false;
-    sessionBox.hidden = false;
-    $("sessionLabel").textContent = next.guest ? "Guest session" : `Logged in as ${next.name}`;
-    renderHistory();
-  } else {
-    localStorage.removeItem(SESSION_KEY);
-    authView.hidden = false;
-    appView.hidden = true;
-    sessionBox.hidden = true;
-  }
+  localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+  $("sessionLabel").textContent = next.guest ? "Guest" : next.name;
+  renderHistory();
 }
 
 function restoreSession() {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
-    if (raw) setSession(JSON.parse(raw));
-  } catch { /* corrupted session storage — stay on the login screen */ }
+    if (raw) { setSession(JSON.parse(raw)); return; }
+  } catch { /* corrupted storage — fall through to Guest */ }
+  setSession({ name: "Guest", guest: true });
 }
 
-function authMessage(text, ok = false) {
+function profileMessage(text, ok = false) {
   const el = $("authMessage");
   el.textContent = text;
   el.classList.toggle("ok", ok);
 }
 
-$("createAccountBtn").addEventListener("click", async () => {
-  const name = $("loginName").value.trim();
-  const password = $("loginPassword").value;
-  if (!name || password.length < 4) {
-    authMessage("Account needs a name and a password of at least 4 characters.");
-    return;
-  }
-  const users = loadUsers();
-  const key = name.toLowerCase();
-  if (users[key]) {
-    authMessage("A local account with that name already exists here. Log in instead.");
-    return;
-  }
-  const salt = randomHex(16);
-  users[key] = { display: name, salt, hash: await hashPassword(salt, password), created: new Date().toISOString() };
-  saveUsers(users);
-  authMessage("Local account created. Welcome to Nemuno.", true);
+$("profileBtn").addEventListener("click", () => {
+  const name = $("profileName").value.trim();
+  if (!name) { profileMessage("Type a name first, or continue as Guest."); return; }
   setSession({ name, guest: false });
+  profileMessage(`Profile set — history now saves under ${name}.`, true);
 });
 
-$("loginForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const name = $("loginName").value.trim();
-  const password = $("loginPassword").value;
-  const users = loadUsers();
-  const record = users[name.toLowerCase()];
-  if (!record) {
-    authMessage("No local account with that name exists in this browser. Create one, or continue as guest.");
-    return;
-  }
-  const hash = await hashPassword(record.salt, password);
-  if (hash !== record.hash) {
-    authMessage("Password does not match the local account.");
-    return;
-  }
-  setSession({ name: record.display, guest: false });
-});
-
-$("guestBtn").addEventListener("click", () => setSession({ name: "Guest", guest: true }));
-$("logoutBtn").addEventListener("click", () => {
-  if (recording) stopRecording();
-  setSession(null);
+$("guestBtn").addEventListener("click", () => {
+  setSession({ name: "Guest", guest: true });
+  profileMessage("Guest profile active.", true);
 });
 
 // ---------- factors & remedies ----------
@@ -143,7 +65,10 @@ const factorInputs = new Map();
     const label = document.createElement("label");
     const box = document.createElement("input");
     box.type = "checkbox";
-    label.append(box, document.createTextNode(factor));
+    const chipText = document.createElement("span");
+    chipText.textContent = factor;
+    label.className = "chip";
+    label.append(box, chipText);
     list.appendChild(label);
     factorInputs.set(factor, box);
   }
@@ -271,7 +196,7 @@ async function startRecording() {
 
   recording = true;
   startedAt = Date.now();
-  bigButton.textContent = "■ Stop & Analyse";
+  bigButton.querySelector(".rec-text").textContent = "Stop";
   bigButton.classList.add("recording");
   setStatus("Recording… keep this tab open and the device awake. Analysis runs when the button stops the night.");
   timerId = setInterval(() => {
@@ -292,7 +217,7 @@ async function stopRecording() {
   clearInterval(timerId);
   clearInterval(meterId);
   $("levelMeter").style.width = "0%";
-  bigButton.textContent = "● Start Recording";
+  bigButton.querySelector(".rec-text").textContent = "Start";
   bigButton.classList.remove("recording");
   if (captureNode) { try { captureNode.disconnect(); } catch { /* already closed */ } }
   if (mediaStream) for (const track of mediaStream.getTracks()) track.stop();
@@ -341,6 +266,18 @@ function finishNight(samples16k, started) {
 function renderResults(result, samples16k) {
   const pct = result.durationSec > 0 ? (100 * result.snoreSec) / result.durationSec : 0;
   $("scoreLine").textContent = `Snore Score: ${result.snoreScore} — ${result.rating}`;
+  $("scoreDialNum").textContent = String(result.snoreScore);
+  $("ratingBadge").textContent = result.rating;
+  const ring = $("scoreDialRing");
+  const frac = Math.min(result.snoreScore, 100) / 100;
+  ring.style.strokeDashoffset = String(527.8 * (1 - frac));
+  $("statSnoring").textContent = `${pct.toFixed(0)}%`;
+  $("statEpisodes").textContent = String(result.episodes.length);
+  $("statLoudest").textContent = `${result.peakDb.toFixed(0)} dB`;
+  $("statBreath").textContent = result.breathRatePerMin ? String(result.breathRatePerMin) : "—";
+  $("statFlags").textContent = result.possibleInterruptions
+    ? `⚠ ${result.possibleInterruptions} possible breathing interruption(s) flagged — worth raising with a clinician.`
+    : "";
   $("detailLine").textContent =
     `Time snoring: ${pct.toFixed(1)}% (${(result.snoreSec / 60).toFixed(1)} min of ${(result.durationSec / 60).toFixed(1)} min)\n` +
     `Episodes: ${result.episodes.length}    Loudest: ${result.peakDb.toFixed(1)} dB (relative)\n` +
@@ -483,6 +420,28 @@ function renderHistory() {
       body.appendChild(tr);
     }
   }
+  const cards = $("historyCards");
+  cards.innerHTML = "";
+  if (!rows.length) {
+    cards.innerHTML = '<p class="hint">No saved nights yet — saved nights appear here as cards.</p>';
+  } else {
+    for (const row of [...rows].reverse().slice(0, 14)) {
+      const pct2 = row.durationSec > 0 ? (100 * row.snoreSec) / row.durationSec : 0;
+      const card = document.createElement("div");
+      card.className = "history-card";
+      const score = document.createElement("div");
+      score.className = "history-score";
+      score.textContent = String(row.snoreScore);
+      const meta = document.createElement("div");
+      meta.className = "history-meta";
+      const title = document.createElement("strong");
+      title.textContent = `${row.started.slice(0, 10)} · ${row.rating}`;
+      meta.append(title, document.createTextNode(
+        `${pct2.toFixed(0)}% snoring · ${row.episodes} episodes · ${row.remedy || "No remedy"}`));
+      card.append(score, meta);
+      cards.appendChild(card);
+    }
+  }
   drawTrend(rows);
 }
 
@@ -534,7 +493,25 @@ window.addEventListener("resize", () => {
   renderHistory();
 });
 
+
+// ---------- tab navigation ----------
+function gotoScreen(name) {
+  for (const s of document.querySelectorAll(".screen")) {
+    s.classList.toggle("active", s.dataset.screen === name);
+  }
+  for (const t of document.querySelectorAll(".tab")) {
+    t.classList.toggle("active", t.dataset.goto === name);
+  }
+  window.scrollTo({ top: 0 });
+  if (name === "trends") renderHistory();
+  if (name === "results" && currentResult) drawTimeline(currentResult);
+}
+for (const el of document.querySelectorAll("[data-goto]")) {
+  el.addEventListener("click", () => gotoScreen(el.dataset.goto));
+}
+
 // ---------- boot ----------
-// Factor checkboxes and remedy options are built at startup in the block
-// above; the remaining boot step is restoring any saved local session.
+// Factor chips and remedy options are built at startup in the block
+// above; boot restores the saved profile, or starts as Guest — the app
+// is open to anyone, with no login gate.
 restoreSession();
