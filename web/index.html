@@ -223,6 +223,7 @@
         <p id="storageInfo" class="hint">Checking storage…</p>
         <button type="button" id="persistBtn" class="btn btn-soft">Protect storage from browser cleanup</button>
         <button type="button" id="pruneBtn" class="btn btn-soft">Delete all log points…</button>
+        <p id="buildStamp" class="hint"></p>
         <p class="hint">How it works: analysis runs at 4 kHz — the lowest sample rate with verified-identical results (snoring lives under 500 Hz). Audio exists only in the rolling buffer during the night and the analysis pass, then it is discarded. What is kept is text: a summary plus one log point per episode, a few KB per night. A month of nights is a few hundred KB, so log points are kept forever — no automatic deletion; they leave only if the data is deleted by hand or the browser storage is cleared.</p>
       </div>
     </section>
@@ -239,6 +240,6 @@
 
 </div>
 
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

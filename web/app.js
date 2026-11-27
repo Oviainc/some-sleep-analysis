@@ -3,16 +3,23 @@
 // Everything runs on the device: microphone audio lives only in the
 // buffer and is discarded after analysis; log points and history
 // never leave the browser.
-import { analyse, demoNight, snoreScoreFor, ratingFor, disturbanceIndexFor, frameFeatures } from "./detector.js";
-import { classifyEpisodes } from "./classifier.js";
-import { estimatePhases } from "./phases.js";
-import { connectHeartRate, summariseHrSamples } from "./vitals.js";
+import { analyse, demoNight, snoreScoreFor, ratingFor, disturbanceIndexFor, frameFeatures } from "./detector.js?v=8";
+import { classifyEpisodes } from "./classifier.js?v=8";
+import { estimatePhases } from "./phases.js?v=8";
+import { connectHeartRate, summariseHrSamples } from "./vitals.js?v=8";
 
 // Analysis runs at 4 kHz — the lowest sample rate with verified-identical
 // detector results (snore energy lives at 60–350 Hz with harmonics under
 // ~1 kHz; 2 kHz also matched on synthetic tests but leaves no headroom
 // for real rooms). A night of 4 kHz audio is a quarter the size of the
 // usual 16 kHz, and it is discarded after analysis regardless.
+// Build stamp — shown on screen so any device can be checked at a
+// glance. Every release bumps BUILD and the ?v= on the imports above
+// and on the script tag in index.html, so phones fetch fresh code
+// instead of running a cached old build (the silent cause of more
+// than one "still not working" report).
+const BUILD = "2026-11-27.8";
+
 const ANALYSIS_RATE = 4000;
 
 const FACTORS = ["Alcohol", "Congested", "Late meal", "Exercised", "Stressed",
@@ -986,3 +993,13 @@ for (const el of document.querySelectorAll("[data-goto]")) {
 // is open to anyone, with no login gate.
 restoreSession();
 refreshStorage(); renderLogLibrary(); refreshCalibInfo();
+if ($("buildStamp")) $("buildStamp").textContent = `Build ${BUILD} · analysis at 4 kHz · audio discarded after analysis`;
+setStatus(`Ready when the room is quiet. (Build ${BUILD})`);
+fetch("version.json", { cache: "no-store" })
+  .then((r) => (r.ok ? r.json() : null))
+  .then((v) => {
+    if (v && v.build && v.build !== BUILD) {
+      setStatus(`A newer build (${v.build}) is published — this device is running ${BUILD} from cache. Close this tab completely and reopen the link.`);
+    }
+  })
+  .catch(() => { /* offline or local file — the stamp alone still helps */ });
