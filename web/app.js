@@ -138,7 +138,8 @@ $("micTestBtn").addEventListener("click", async () => {
   const out = $("micTestStatus");
   if (recording) { out.textContent = "A recording is running — the microphone is already working."; return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    out.textContent = "This browser cannot reach a microphone at all (common inside in-app browsers — open the link in Chrome, Edge, Firefox or Safari proper). Start cannot work here.";
+    out.textContent = iosAltBrowser() ? IOS_MIC_MSG
+      : "This browser cannot reach a microphone at all (common inside in-app browsers — open the link in the full browser). Start cannot work here.";
     return;
   }
   out.textContent = "Listening for 3 seconds — speak or tap near the mic…";
@@ -360,20 +361,33 @@ function formatElapsed(totalSec) {
   return `${h}:${m}:${s}`;
 }
 
+// iOS: every non-Safari browser (Chrome/Firefox/Edge on iPhone) is a
+// WebKit shell, and Apple does not give those shells microphone access
+// via getUserMedia. Detect them so the message can name the real fix.
+function iosAltBrowser() {
+  return /CriOS|FxiOS|EdgiOS|OPiOS/.test(navigator.userAgent || "");
+}
+const IOS_MIC_MSG = "This browser cannot reach the microphone on iPhone — Apple limits mic access to Safari. Open this same link in Safari and the button works.";
+
 async function startRecording() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setStatus("Microphone access needs a secure page (https or localhost) in a modern browser.");
+    setStatus(iosAltBrowser() ? IOS_MIC_MSG
+      : "Microphone access needs a secure page (https or localhost) in a browser that supports it.");
     return;
   }
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     });
-  } catch {
-    setStatus("Microphone permission was denied. Allow mic access for this page, then push the button again.");
+  } catch (err) {
+    setStatus(err && err.name === "NotAllowedError"
+      ? "Microphone permission was denied. Allow mic access for this page, then push the button again."
+      : iosAltBrowser() ? IOS_MIC_MSG
+      : "No microphone could be opened — it may be busy in another app. Close calls/recorders, then push again.");
     return;
   }
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") { try { await audioCtx.resume(); } catch { /* flows anyway on most browsers */ } }
   nativeRate = audioCtx.sampleRate;
   const source = audioCtx.createMediaStreamSource(mediaStream);
   analyserNode = audioCtx.createAnalyser();
