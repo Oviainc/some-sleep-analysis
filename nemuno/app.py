@@ -5,29 +5,35 @@ Run:  python -m nemuno.app        (or Nemuno.exe after the PyInstaller build)
 Features (all local, nothing leaves the PC):
   Start/stop overnight recording from any USB / laptop microphone
   Live level meter, elapsed timer, sensitivity control
-  Samples-only mode (saves a WAV snippet per episode) or full-night mode
+  Buffer-only audio: samples live in memory during the night, are
+  analysed when recording stops, and are then discarded. No audio
+  file is ever written. What is kept is text only: the night summary
+  plus one log point per episode (time, duration, peak dB, intensity).
   Morning results: Snore Score, rating, % snoring, loudest, episode count,
   breathing-rate estimate, possible-interruption flags (not medical advice)
-  Full-night timeline chart coloured by intensity + clickable episode list
-  Playback of episode snippets
+  Full-night timeline chart coloured by intensity + text log-point list
   Factors & remedies log per night (alcohol, congestion, nasal strip, ...)
-  Trends: last-nights chart + history table + CSV export
+  Trends: last-nights chart + history table + CSV export (history and
+  log points)
   Demo night: generates a simulated night so the results screen can be
   seen and tested without sleeping first
 """
 from __future__ import annotations
-import csv, datetime as dt, math, os, threading, time, wave
-from pathlib import Path
+import csv, datetime as dt, math, threading, time
 import numpy as np
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 try:
     from .detector import SAMPLE_RATE, analyse
-    from .storage import data_dir, list_nights, save_night
+    from .storage import (data_dir, list_all_log_points, list_nights,
+                          record_analysis, save_log_points, save_night,
+                          update_night_details)
 except ImportError:  # running as a loose script
     from detector import SAMPLE_RATE, analyse
-    from storage import data_dir, list_nights, save_night
+    from storage import (data_dir, list_all_log_points, list_nights,
+                         record_analysis, save_log_points, save_night,
+                         update_night_details)
 
 FACTORS = ["Alcohol", "Congested", "Late meal", "Exercised", "Stressed",
            "Side sleeping", "Elevated pillow"]
@@ -63,12 +69,6 @@ class Recorder:
             self._stream.stop(); self._stream.close(); self._stream = None
         return np.concatenate(self.frames) if self.frames else np.zeros(0)
 
-def write_wav(path: Path, samples: np.ndarray, sr: int = SAMPLE_RATE):
-    pcm = (np.clip(samples, -1, 1) * 32767).astype(np.int16)
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
-        w.writeframes(pcm.tobytes())
-
 def demo_night(seconds: int = 180) -> np.ndarray:
     """Simulated night: quiet breathing + rhythmic low snore bursts."""
     rng = np.random.default_rng(7)
@@ -92,7 +92,7 @@ class App(tk.Tk):
         self.title("Nemuno — Sleep Analysis for Windows")
         self.geometry("980x680"); self.minsize(880, 600)
         self.rec = Recorder(); self.started_at = None; self.result = None
-        self.samples = None; self._tick_id = None
+        self.samples = None; self.night_id = None; self._tick_id = None
         self._build()
     # ---------- UI ----------
     def _build(self):
@@ -107,23 +107,20 @@ class App(tk.Tk):
         ttk.Label(ctl, text="Sensitivity").grid(row=0, column=2, padx=(14, 2))
         self.sens = tk.DoubleVar(value=1.0)
         ttk.Scale(ctl, from_=0.5, to=2.0, variable=self.sens, length=110).grid(row=0, column=3)
-        self.fullnight = tk.BooleanVar(value=False)
-        ttk.Checkbutton(ctl, text="Full-night recording (off = snippets only)",
-                        variable=self.fullnight).grid(row=0, column=4, padx=10)
-        self.status = ttk.Label(ctl, text="Ready. Place the laptop / mic near the bed, screen can sleep — keep the PC awake.")
-        self.status.grid(row=1, column=0, columnspan=5, sticky="w", pady=(8, 0))
+        self.status = ttk.Label(ctl, text="Ready. Place the laptop / mic near the bed, screen can sleep. Keep the PC awake.")
+        self.status.grid(row=1, column=0, columnspan=4, sticky="w", pady=(8, 0))
         self.meter = ttk.Progressbar(ctl, maximum=0.5, length=420)
-        self.meter.grid(row=2, column=0, columnspan=5, sticky="w", pady=4)
+        self.meter.grid(row=2, column=0, columnspan=4, sticky="w", pady=4)
         mid = ttk.Frame(self, padding=(12, 6)); mid.pack(fill="both", expand=True)
         left = ttk.LabelFrame(mid, text="Results", padding=10); left.pack(side="left", fill="both", expand=True)
         self.score = ttk.Label(left, text="Snore Score: —", font=("Segoe UI", 18, "bold")); self.score.pack(anchor="w")
         self.detail = ttk.Label(left, text="", justify="left"); self.detail.pack(anchor="w", pady=4)
         self.canvas = tk.Canvas(left, height=110, bg="#101418", highlightthickness=0)
         self.canvas.pack(fill="x", pady=6)
-        ttk.Label(left, text="Episodes (double-click to play snippet)").pack(anchor="w")
+        ttk.Label(left, text="Log points (text only)").pack(anchor="w")
+        ttk.Label(left, text="Audio is analysed from the buffer and discarded. Only text log points are kept.",
+                  font=("Segoe UI", 8)).pack(anchor="w")
         self.episodes_box = tk.Listbox(left, height=8); self.episodes_box.pack(fill="both", expand=True)
-        self.episodes_box.bind("<Double-Button-1>", self.play_episode)
-        self.episode_files: list[Path] = []
         right = ttk.LabelFrame(mid, text="Factors & remedy tonight", padding=10)
         right.pack(side="right", fill="y", padx=(10, 0))
         self.factor_vars = {}
@@ -137,6 +134,7 @@ class App(tk.Tk):
         self.notes = tk.Text(right, width=24, height=4); self.notes.pack()
         ttk.Button(right, text="Save night to history", command=self.save).pack(pady=10)
         ttk.Button(right, text="Export history CSV", command=self.export_csv).pack()
+        ttk.Button(right, text="Export log points CSV", command=self.export_log_csv).pack(pady=(6, 0))
         hist = ttk.LabelFrame(self, text="History & trends", padding=8)
         hist.pack(fill="both", padx=12, pady=(0, 12))
         self.trend = tk.Canvas(hist, height=70, bg="#101418", highlightthickness=0)
@@ -172,21 +170,20 @@ class App(tk.Tk):
         self.status.config(text="Analysing demo night…")
         self.started_at = dt.datetime.now() - dt.timedelta(seconds=180)
         threading.Thread(target=lambda: self.after(10, lambda: self.finish(demo_night())), daemon=True).start()
+    @staticmethod
+    def _points(result) -> list[dict]:
+        """One text log point per episode: time, duration, peak, intensity."""
+        return [{"t_sec": e.start_sec, "duration": e.duration,
+                 "peak_db": e.peak_db, "intensity": e.intensity}
+                for e in result.episodes]
     def finish(self, samples: np.ndarray):
-        self.samples = samples
         self.result = analyse(samples, sensitivity=float(self.sens.get()))
+        # Buffer-only model: the audio buffer is dropped as soon as the
+        # analysis has run. Nothing audio is kept or written anywhere.
+        self.samples = None
         r = self.result
-        folder = data_dir() / "nights" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-        folder.mkdir(parents=True, exist_ok=True); self.folder = folder
-        if self.fullnight.get():
-            write_wav(folder / "full-night.wav", samples)
-        self.episode_files = []
         self.episodes_box.delete(0, "end")
-        for i, e in enumerate(r.episodes):
-            a = int(e.start_sec * SAMPLE_RATE); b = int(e.end_sec * SAMPLE_RATE)
-            pad = int(0.5 * SAMPLE_RATE)
-            f = folder / f"episode-{i+1:03d}.wav"
-            write_wav(f, samples[max(a - pad, 0):b + pad]); self.episode_files.append(f)
+        for e in r.episodes:
             self.episodes_box.insert("end", f"{e.start_sec/60:6.1f} min   {e.duration:4.1f}s   peak {e.peak_db:5.1f} dB   {e.intensity}")
         pct = 100 * r.snore_sec / r.duration_sec if r.duration_sec else 0
         self.score.config(text=f"Snore Score: {r.snore_score}  —  {r.rating}")
@@ -195,7 +192,17 @@ class App(tk.Tk):
             f"Episodes: {len(r.episodes)}    Loudest: {r.peak_db:.1f} dB (relative)\n"
             f"Breathing rate estimate: {r.breath_rate_per_min or '—'} /min\n"
             f"Possible breathing interruptions flagged: {r.possible_interruptions}"))
-        self.draw_timeline(); self.status.config(text=f"Done. Snippets saved in {folder}")
+        # Persist at analysis time: summary row + text log points.
+        self.night_id = record_analysis(
+            {"started": (self.started_at or dt.datetime.now()).isoformat(),
+             "duration_sec": r.duration_sec, "snore_score": r.snore_score,
+             "rating": r.rating, "snore_sec": r.snore_sec, "peak_db": r.peak_db,
+             "episodes": len(r.episodes), "breath_rate": r.breath_rate_per_min,
+             "interruptions": r.possible_interruptions,
+             "factors": [], "remedy": "", "notes": "", "folder": ""},
+            self._points(r))
+        self.draw_timeline(); self.refresh_history()
+        self.status.config(text="Done. Audio discarded; text log points kept. Add factors and use Save night to file the details.")
     def draw_timeline(self):
         c = self.canvas; c.delete("all"); r = self.result
         if not r or r.duration_sec == 0: return
@@ -206,25 +213,22 @@ class App(tk.Tk):
             bh = min(h - 10, max(8, (e.peak_db + 60) * 1.6))
             c.create_rectangle(x, h - bh, x + max(2, w * e.duration / r.duration_sec), h,
                                fill=colours[e.intensity], outline="")
-    def play_episode(self, _event):
-        sel = self.episodes_box.curselection()
-        if not sel: return
-        f = self.episode_files[sel[0]]
-        try:
-            os.startfile(f)  # Windows: opens in the default player
-        except AttributeError:
-            import subprocess; subprocess.Popen(["xdg-open", str(f)])
     def save(self):
         if not self.result:
             messagebox.showinfo("Nothing yet", "Record or run the demo first."); return
         r = self.result
-        save_night({"started": (self.started_at or dt.datetime.now()).isoformat(),
-            "duration_sec": r.duration_sec, "snore_score": r.snore_score, "rating": r.rating,
-            "snore_sec": r.snore_sec, "peak_db": r.peak_db, "episodes": len(r.episodes),
-            "breath_rate": r.breath_rate_per_min, "interruptions": r.possible_interruptions,
-            "factors": [k for k, v in self.factor_vars.items() if v.get()],
-            "remedy": self.remedy.get(), "notes": self.notes.get("1.0", "end").strip(),
-            "folder": str(getattr(self, "folder", ""))})
+        factors = [k for k, v in self.factor_vars.items() if v.get()]
+        remedy = self.remedy.get(); notes = self.notes.get("1.0", "end").strip()
+        if self.night_id is not None:
+            # Analysis already recorded the night + log points; file the details.
+            update_night_details(self.night_id, factors, remedy, notes)
+        else:
+            self.night_id = save_night({"started": (self.started_at or dt.datetime.now()).isoformat(),
+                "duration_sec": r.duration_sec, "snore_score": r.snore_score, "rating": r.rating,
+                "snore_sec": r.snore_sec, "peak_db": r.peak_db, "episodes": len(r.episodes),
+                "breath_rate": r.breath_rate_per_min, "interruptions": r.possible_interruptions,
+                "factors": factors, "remedy": remedy, "notes": notes, "folder": ""})
+            save_log_points(self.night_id, self._points(r))
         self.refresh_history(); messagebox.showinfo("Saved", "Night saved to local history.")
     def refresh_history(self):
         for i in self.tree.get_children(): self.tree.delete(i)
@@ -250,6 +254,15 @@ class App(tk.Tk):
                 wtr.writerow([row["started"], row["snore_score"], row["rating"], row["snore_sec"],
                               row["peak_db"], row["episodes"], row["remedy"], row["factors"]])
         messagebox.showinfo("Exported", f"CSV saved to {out}")
+    def export_log_csv(self):
+        out = data_dir() / "logpoints.csv"
+        with open(out, "w", newline="") as f:
+            wtr = csv.writer(f)
+            wtr.writerow(["night_id", "started", "t_sec", "duration_sec", "peak_db", "intensity"])
+            for row in list_all_log_points():
+                wtr.writerow([row["night_id"], row["started"], f"{row['t_sec']:.1f}",
+                              f"{row['duration']:.1f}", f"{row['peak_db']:.1f}", row["intensity"]])
+        messagebox.showinfo("Exported", f"Log points CSV saved to {out}")
 
 if __name__ == "__main__":
     App().mainloop()

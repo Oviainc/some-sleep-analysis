@@ -24,12 +24,12 @@ on https or localhost pages, not `file://`.
 |---|---|
 | Snore detection | Low-frequency rhythmic burst detection, adaptive to the room's noise floor |
 | Snore Score | 0–100+ score: % of night snoring weighted by loudness (Quiet / Light / Loud / Epic) |
-| Sound samples | One WAV snippet saved per episode (or full-night WAV mode) |
-| Timeline | Full-night chart coloured by episode intensity, click an episode to play it |
+| Sound samples | None kept. Audio is analysed from the in-memory buffer and discarded; one text log point per episode (time, duration, peak dB, intensity) is kept instead |
+| Timeline | Full-night chart coloured by episode intensity, with a text log-point list |
 | Breathing analysis | Breathing-rate estimate from episode rhythm + flags for possible long interruptions* |
 | Remedy testing | Log a remedy per night and compare scores across nights in Trends |
 | Lifestyle factors | Alcohol, congestion, late meal, side sleeping, etc. logged per night |
-| Trends & history | Score chart, history table, CSV export |
+| Trends & history | Score chart, history table, CSV export (history and log points) |
 | Phone by the bed | Replaced by the PC already in the house — bigger mic choice, unlimited storage, screen can be off |
 
 \* Not a medical device. Interruption flags are a prompt to speak with a
@@ -45,13 +45,13 @@ python run_nemuno.py
 ```
 
 Press **Run demo night** first — a simulated 3-minute night shows the
-full results, timeline, episode playback and history flow.
+full results, timeline, log points and history flow.
 
 ## Build a single .exe (Windows)
 
 Double-click `build_windows.bat`. Output: `dist\Nemuno.exe`.
 Copy that file anywhere and run it. Data is stored in `%APPDATA%\Nemuno`
-(SQLite history + per-night WAV folders).
+(SQLite history + text log points; no audio files).
 
 ## Tips for a good recording
 
@@ -62,13 +62,15 @@ Copy that file anywhere and run it. Data is stored in `%APPDATA%\Nemuno`
 ## Project layout
 
 - `nemuno/detector.py` — detection, scoring, breathing estimates (pure numpy, fully testable)
-- `nemuno/app.py` — Windows GUI (Tkinter), recording, playback, trends
-- `nemuno/storage.py` — local SQLite history
+- `nemuno/app.py` — Windows GUI (Tkinter), recording, log points, trends
+- `nemuno/storage.py` — local SQLite history + text log points
 - `tests/test_detector.py` — synthetic snore / silence / fan / hiss tests
+- `tests/test_storage.py` — log-point round-trip + no-WAV-written tests
 
 ## Tests
 
 ```bash
 pip install numpy
 python tests/test_detector.py
+python tests/test_storage.py
 ```
