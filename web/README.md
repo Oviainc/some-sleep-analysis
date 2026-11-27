@@ -34,6 +34,39 @@ Original Nemuno branding and copy throughout.
    chips, pick the remedy used, add notes, save. Trends shows score
    cards, the trend chart, the full table and CSV export.
 
+## Analytics depth — and its honest limits
+
+- **Episode classifier** (`classifier.js`): every detected episode is
+  labelled snore / voice-like / noise / movement by a documented
+  feature-scoring ensemble (spectral centroid, bandwidth, low-band
+  ratio, harmonicity, flatness, ZCR, onset rise, rhythm). Only snore
+  episodes count toward the score. A hand-set scoring ensemble is not
+  a trained model: unusual sounds will still be misclassified, and
+  each log point carries the label plus a confidence so the call can
+  be judged. The classifier only sees episodes the detector found —
+  sounds with almost no energy under 350 Hz never become episodes.
+- **Partner separation**: snore episodes are clustered by loudness
+  and centroid; a clean split (cluster means 8+ dB apart) marks the
+  quieter cluster "distant" (possible partner) and excludes it from
+  the score by default. One snorer at two loudness levels (rolled
+  toward / away from the mic) can look like two clusters — the count
+  is always reported on screen so the exclusion is visible.
+- **Sleep phases** (`phases.js`): 5-minute epochs labelled
+  Awake-like / Light-like / Deep-like from movement, room sound and
+  breathing rhythm. Sound-based estimate — not EEG sleep staging.
+- **Heart rate**: only from a real Bluetooth LE heart-rate strap via
+  Web Bluetooth (`vitals.js`), summarised into the night. **Oxygen
+  cannot be measured by the app at all** — SpO2 and resting HR are
+  morning fields typed in from a watch or oximeter, saved as entered.
+- **Loudness calibration** (Profile tab): a 10-second capture plus a
+  reading from a separate meter app/device at the same spot sets an
+  offset; displayed values then read "dB (calibrated)" instead of
+  "dB (relative)". Calibration is only as good as that meter and the
+  steady sound used.
+- **Breathing disturbance index**: flagged interruptions per hour,
+  with a clinician prompt at 5/hr and up. An index for discussion —
+  only a sleep study can diagnose apnea.
+
 ## Data model — buffer + log points only
 
 - Analysis runs at **4 kHz**, the lowest sample rate with

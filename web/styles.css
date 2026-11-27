@@ -173,6 +173,14 @@ input[type="range"] { width: 100%; accent-color: var(--teal); margin: 0 0 .9rem;
 .badge { padding: .14rem .55rem; border-radius: 999px; font-size: .74rem; font-weight: 700; background: var(--surface); border: 1px solid var(--border); }
 .badge.Quiet { color: var(--green); } .badge.Light { color: var(--teal); }
 .badge.Loud { color: var(--amber); } .badge.Epic { color: var(--red); }
+.badge.cls-snore { color: var(--teal); }
+.badge.cls-voice { color: var(--violet); }
+.badge.cls-noise { color: var(--muted); }
+.badge.cls-movement { color: var(--amber); }
+.badge.cls-distant { color: var(--red); }
+.excluded-head { color: var(--muted); font-size: .88rem; margin: .7rem 0 .2rem; }
+.phase-legend { display: flex; gap: .9rem; font-size: .78rem; color: var(--muted); margin-top: .4rem; }
+.phase-legend i { display: inline-block; width: .65rem; height: .65rem; border-radius: 3px; margin-right: .3rem; }
 
 /* ---------- chips (factors) ---------- */
 .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }

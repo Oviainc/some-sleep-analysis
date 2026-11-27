@@ -27,7 +27,7 @@
     <section class="screen active" data-screen="record">
       <p class="hello">Good evening.</p>
       <h1 class="headline">Record your snoring</h1>
-      <p class="sub">Press start, place the device next to the bed.<br>No wearable. No calibration.</p>
+      <p class="sub">Press start, place the device next to the bed.<br>No wearable needed.</p>
 
       <div class="dial-wrap">
         <div class="pulse" aria-hidden="true"></div>
@@ -48,6 +48,12 @@
         <input type="range" id="sensitivity" min="0.5" max="2" step="0.1" value="1">
         <button type="button" id="demoBtn" class="btn btn-soft">▶&nbsp; Try a demo night</button>
         <p class="hint">Demo runs a simulated 3-minute night through the same analysis — the fastest way to see a morning report.</p>
+      </div>
+
+      <div class="sheet">
+        <h2>Heart-rate strap (optional)</h2>
+        <button type="button" id="hrBtn" class="btn btn-soft">Connect heart-rate strap</button>
+        <p id="hrStatus" class="hint">Not connected. A microphone cannot measure heart rate or oxygen, and Nemuno never estimates either from sound. A Bluetooth heart-rate strap can supply real heart rate during the night; oxygen is read from a watch or oximeter in the morning and typed in by hand on the Remedies tab.</p>
       </div>
     </section>
 
@@ -87,12 +93,19 @@
       <div class="sheet">
         <h2>Night chart</h2>
         <canvas id="timelineCanvas" class="chart" height="110"></canvas>
-        <p class="hint">Every bar is a snoring episode — height is loudness, colour runs green → amber → red.</p>
+        <p class="hint">Every bar is a scored snoring episode — height is loudness, colour runs green → amber → red.</p>
+      </div>
+
+      <div class="sheet">
+        <h2>Sleep phases</h2>
+        <canvas id="phaseCanvas" class="chart" height="26"></canvas>
+        <p id="phaseLine" class="hint">No phase estimate yet.</p>
+        <p class="hint">Sound-based estimate — not EEG sleep staging. Movement, room sound and breathing rhythm only.</p>
       </div>
 
       <div class="sheet">
         <h2>Snore log points</h2>
-        <p class="hint">Audio lives only in the buffer and is discarded the moment analysis finishes — what is kept is text: one log point per episode.</p>
+        <p class="hint">Audio lives only in the buffer and is discarded the moment analysis finishes — what is kept is text: one log point per episode, with the classifier label and confidence for every episode, including the ones excluded from the score.</p>
         <div id="episodeList" class="episode-list">
           <p class="hint">No night analysed yet.</p>
         </div>
@@ -141,6 +154,15 @@
           <span>Notes</span>
           <textarea id="notesField" rows="3" placeholder="Anything worth remembering about the night"></textarea>
         </label>
+        <label class="field">
+          <span>Morning oxygen — SpO2 % (from a watch or oximeter)</span>
+          <input type="number" id="spo2Input" min="50" max="100" step="1" inputmode="numeric" placeholder="e.g. 97">
+        </label>
+        <label class="field">
+          <span>Morning resting heart rate — bpm (from a watch or strap)</span>
+          <input type="number" id="restingHrInput" min="30" max="200" step="1" inputmode="numeric" placeholder="e.g. 58">
+        </label>
+        <p class="hint">Nemuno cannot measure oxygen itself — these two numbers are typed in from a device that can, and are saved exactly as entered.</p>
         <button type="button" id="saveNightBtn" class="btn btn-primary">Save night to history</button>
         <p id="saveMessage" class="message" role="status"></p>
       </div>
@@ -164,6 +186,19 @@
         <button type="button" id="guestBtn" class="btn btn-soft">Continue as Guest</button>
         <p id="authMessage" class="message" role="status"></p>
         <p class="hint">No password, no account server, nothing to recover: names, recordings and history live in this browser on this device only, and never leave it.</p>
+      </div>
+      <div class="sheet">
+        <h2>Loudness calibration</h2>
+        <p id="calibInfo" class="hint">No calibration stored — loudness values are relative dB, not meter readings.</p>
+        <button type="button" id="calibBtn" class="btn btn-soft">Start 10-second calibration capture</button>
+        <p id="calibStatus" class="hint">Play a steady sound beside the microphone, and read the level on a separate sound-meter app or device held at the same spot during the capture.</p>
+        <p id="calibMeasured" class="hint"></p>
+        <label class="field">
+          <span>Meter reading during the capture — dB</span>
+          <input type="number" id="meterInput" step="0.1" inputmode="decimal" placeholder="e.g. 55.0">
+        </label>
+        <button type="button" id="calibSaveBtn" class="btn btn-soft">Save calibration</button>
+        <button type="button" id="calibClearBtn" class="btn btn-soft">Clear calibration</button>
       </div>
       <div class="sheet">
         <h2>Storage — buffer + log points only</h2>

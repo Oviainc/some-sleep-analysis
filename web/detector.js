@@ -114,6 +114,26 @@ export function frameFeatures(samples, sr = SAMPLE_RATE) {
   return { dbfs, lowRatio, zcr };
 }
 
+export function frameSpectrum(samples, sr = SAMPLE_RATE) {
+  // Hann-windowed magnitude spectrum of one frame — the same window and
+  // FFT the detector uses internally, exposed for the classifier.
+  const len = samples.length;
+  const windowed = new Float64Array(len);
+  for (let k = 0; k < len; k++) {
+    const w = len > 1 ? 0.5 - 0.5 * Math.cos((2 * Math.PI * k) / (len - 1)) : 1;
+    windowed[k] = samples[k] * w;
+  }
+  const { mags, fftSize } = fftMagnitudes(windowed);
+  return { mags, fftSize };
+}
+
+export function disturbanceIndexFor(interruptions, durationSec) {
+  // Breathing disturbances per hour of recording. An index for
+  // discussion with a clinician — only a sleep study diagnoses apnea.
+  if (!durationSec || durationSec <= 0) return 0;
+  return Math.round((interruptions / (durationSec / 3600)) * 10) / 10;
+}
+
 // ---------- episodes and scoring ----------
 
 export function intensityFor(peakDb) {

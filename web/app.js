@@ -3,7 +3,10 @@
 // Everything runs on the device: microphone audio lives only in the
 // buffer and is discarded after analysis; log points and history
 // never leave the browser.
-import { analyse, demoNight } from "./detector.js";
+import { analyse, demoNight, snoreScoreFor, ratingFor, disturbanceIndexFor, frameFeatures } from "./detector.js";
+import { classifyEpisodes } from "./classifier.js";
+import { estimatePhases } from "./phases.js";
+import { connectHeartRate, summariseHrSamples } from "./vitals.js";
 
 // Analysis runs at 4 kHz — the lowest sample rate with verified-identical
 // detector results (snore energy lives at 60–350 Hz with harmonics under
@@ -17,6 +20,24 @@ const FACTORS = ["Alcohol", "Congested", "Late meal", "Exercised", "Stressed",
 const REMEDIES = ["None", "Nasal strips", "Nasal dilator", "Mouth tape",
   "Chin strap", "Positional pillow", "Humidifier", "Other"];
 const INTENSITY_COLOURS = { Quiet: "#3a7d44", Light: "#7fb069", Loud: "#e0a458", Epic: "#d64545" };
+
+// ---------- loudness calibration ----------
+// Stored raw values are always relative dBFS. A calibration offset
+// (meter reading minus measured relative peak, from the Profile
+// capture) is added at display time only, and displays say which
+// world the number lives in: "dB (calibrated)" or "dB (relative)".
+const CALIB_KEY = "nemuno.calib";
+let calib = null;
+try { calib = JSON.parse(localStorage.getItem(CALIB_KEY) || "null"); } catch { calib = null; }
+function calibOffsetDb() { return calib && Number.isFinite(calib.offsetDb) ? calib.offsetDb : 0; }
+function dbTag() { return calibOffsetDb() !== 0 ? "calibrated" : "relative"; }
+function fmtDb(v, digits = 0) { return `${(v + calibOffsetDb()).toFixed(digits)} dB (${dbTag()})`; }
+
+// ---------- heart-rate strap state ----------
+let hrConnection = null;
+let hrSamplesRaw = []; // [{ tMs, hr }] during a night
+let currentHrSummary = null;
+
 
 
 // ---------- tiny DOM helpers ----------
@@ -140,11 +161,16 @@ function saveLogPoints(nightId, startedIso, result) {
   const nights = loadLogNights().filter((n) => n.nightId !== nightId);
   nights.push({
     nightId, started: startedIso,
+    hr: result.hrSummary || null,
+    hrSamples: result.hrSamplesText || [],
     points: result.episodes.map((e) => ({
       t: Math.round(e.startSec * 10) / 10,
       dur: Math.round(e.duration * 10) / 10,
       peak: Math.round(e.peakDb * 10) / 10,
       intensity: e.intensity,
+      cls: e.cls || "snore",
+      conf: e.conf ?? 1,
+      origin: e.origin || "near",
     })),
   });
   try { localStorage.setItem(logKey(), JSON.stringify(nights)); } catch { /* storage full — history summary still saved separately */ }
@@ -189,8 +215,12 @@ function renderLogLibrary() {
     btn.style.width = "auto";
     const holder = document.createElement("div");
     btn.addEventListener("click", () => {
-      holder.innerHTML = night.points.map((p) =>
-        `<div class="episode"><span class="badge ${p.intensity}">${p.intensity}</span><span>${(p.t / 60).toFixed(1)} min · ${p.dur.toFixed(1)}s · peak ${p.peak.toFixed(1)} dB</span></div>`).join("");
+      holder.innerHTML = night.points.map((p) => {
+        const cls = p.cls || "snore";
+        const clsBadge = cls === "snore" && (p.origin || "near") === "near"
+          ? "" : ` <span class="badge ${p.origin === "distant" ? "cls-distant" : "cls-" + cls.split("-")[0]}">${p.origin === "distant" ? "distant" : cls} ${Math.round((p.conf ?? 1) * 100)}%</span>`;
+        return `<div class="episode"><span class="badge ${p.intensity}">${p.intensity}</span><span>${(p.t / 60).toFixed(1)} min · ${p.dur.toFixed(1)}s · peak ${fmtDb(p.peak, 1)}</span>${clsBadge}</div>`;
+      }).join("");
       btn.disabled = true; btn.textContent = "Shown";
     });
     row.append(label, btn);
@@ -198,10 +228,11 @@ function renderLogLibrary() {
   }
 }
 $("exportLogBtn").addEventListener("click", () => {
-  const lines = [["night", "episode_min", "duration_sec", "peak_db", "intensity"].join(",")];
+  const peakHeader = calibOffsetDb() !== 0 ? "peak_db_calibrated" : "peak_db_relative";
+  const lines = [["night", "episode_min", "duration_sec", peakHeader, "intensity", "class", "confidence", "origin"].join(",")];
   for (const night of loadLogNights()) {
     for (const p of night.points) {
-      lines.push([night.started, (p.t / 60).toFixed(2), p.dur, p.peak, p.intensity].join(","));
+      lines.push([night.started, (p.t / 60).toFixed(2), p.dur, (p.peak + calibOffsetDb()).toFixed(1), p.intensity, p.cls || "snore", p.conf ?? "", p.origin || "near"].join(","));
     }
   }
   const blob = new Blob([lines.join("\n")], { type: "text/csv" });
@@ -277,6 +308,8 @@ async function startRecording() {
     captureNode.connect(audioCtx.destination);
   }
 
+  hrSamplesRaw = [];
+  currentHrSummary = null;
   try { wakeLock = await navigator.wakeLock.request("screen"); } catch { wakeLock = null; }
 
   recording = true;
@@ -333,6 +366,30 @@ $("sensitivity").addEventListener("input", (event) => {
   $("sensitivityVal").textContent = Number(event.target.value).toFixed(1);
 });
 
+$("hrBtn").addEventListener("click", async () => {
+  const status = $("hrStatus");
+  if (hrConnection) {
+    hrConnection.disconnect();
+    hrConnection = null;
+    $("hrBtn").textContent = "Connect heart-rate strap";
+    status.textContent = "Strap disconnected. Samples already collected this night are kept.";
+    return;
+  }
+  status.textContent = "Waiting for the browser device chooser… pick the heart-rate strap.";
+  try {
+    hrConnection = await connectHeartRate((bpm) => {
+      hrSamplesRaw.push({ tMs: Date.now(), hr: bpm });
+      status.textContent = `Strap connected — live heart rate ${bpm} bpm · ${hrSamplesRaw.length} sample(s) this session.`;
+    });
+    $("hrBtn").textContent = "Disconnect heart-rate strap";
+  } catch (err) {
+    hrConnection = null;
+    status.textContent = err && err.name === "NotFoundError"
+      ? "No strap was chosen — the chooser was closed. Nothing was connected."
+      : `Strap connection failed: ${err && err.message ? err.message : err}`;
+  }
+});
+
 // ---------- results ----------
 
 let currentResult = null;
@@ -341,6 +398,38 @@ let currentStarted = null;
 function finishNight(samples, started) {
   const sensitivity = Number($("sensitivity").value);
   const result = analyse(samples, ANALYSIS_RATE, sensitivity);
+
+  // Classifier pass: label every episode, separate a possible partner,
+  // then rescore from the near snore episodes only. Non-snore and
+  // distant episodes stay in the log points with their labels — they
+  // are excluded from the score, never deleted.
+  const { classified, distantCount } = classifyEpisodes(samples, ANALYSIS_RATE, result.episodes);
+  result.episodes.forEach((e, i) => {
+    e.cls = classified[i].label;
+    e.conf = classified[i].confidence;
+    e.origin = classified[i].origin;
+  });
+  const scored = result.episodes.filter((e) => e.cls === "snore" && e.origin === "near");
+  result.scoredEpisodes = scored;
+  result.rawSnoreScore = result.snoreScore;
+  result.snoreSec = scored.reduce((a, e) => a + e.duration, 0);
+  result.snoreScore = snoreScoreFor(result.durationSec, result.snoreSec, scored);
+  result.rating = ratingFor(result.snoreScore);
+  result.distantCount = distantCount;
+  result.excludedCount = result.episodes.length - scored.length;
+
+  // Sound-based phase estimate (labelled estimate wherever shown)
+  result.phases = estimatePhases(samples, ANALYSIS_RATE, scored);
+
+  // Heart-rate strap summary (real samples only — never estimated)
+  const hrSeries = hrSamplesRaw
+    .map((s) => ({ tSec: Math.round(((s.tMs - started.getTime()) / 1000) * 10) / 10, hr: s.hr }))
+    .filter((s) => s.tSec >= -5 && s.tSec <= result.durationSec + 5);
+  const thinned = hrSeries.filter((_, i) => i % 5 === 0);
+  result.hrSummary = summariseHrSamples(hrSeries);
+  result.hrSamplesText = thinned;
+  currentHrSummary = result.hrSummary;
+
   currentResult = result;
   currentStarted = started;
   currentNightId = `${(session ? session.name : "Guest").toLowerCase()}-${started.toISOString()}`;
@@ -348,7 +437,33 @@ function finishNight(samples, started) {
   setStatus(`Done. ${result.episodes.length} log point(s) below — audio discarded. Save the night to keep the summary in history.`);
 }
 
+const PHASE_COLOURS = { "Awake-like": "#e8b34b", "Light-like": "#8ab6ff", "Deep-like": "#2dd4bf" };
+
+function drawPhaseStrip(result) {
+  const canvas = $("phaseCanvas");
+  if (!canvas || !result || !result.phases) return;
+  const width = canvas.clientWidth || 640;
+  canvas.width = width;
+  const height = canvas.height;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#0a0e28";
+  ctx.fillRect(0, 0, width, height);
+  const eps = result.phases.epochs;
+  if (!eps.length) return;
+  const w = width / eps.length;
+  eps.forEach((ep, i) => {
+    ctx.fillStyle = PHASE_COLOURS[ep.label];
+    ctx.fillRect(i * w + 0.5, 3, Math.max(1, w - 1), height - 6);
+  });
+  const b = result.phases.breakdown;
+  $("phaseLine").innerHTML =
+    `Deep-like ${b.deep}% · Light-like ${b.light}% · Awake-like ${b.awake}%` +
+    `<span class="phase-legend"><span><i style="background:#2dd4bf"></i>Deep-like</span><span><i style="background:#8ab6ff"></i>Light-like</span><span><i style="background:#e8b34b"></i>Awake-like</span></span>`;
+}
+
 function renderResults(result) {
+  const scored = result.scoredEpisodes || result.episodes;
   const pct = result.durationSec > 0 ? (100 * result.snoreSec) / result.durationSec : 0;
   $("scoreLine").textContent = `Snore Score: ${result.snoreScore} — ${result.rating}`;
   $("scoreDialNum").textContent = String(result.snoreScore);
@@ -357,18 +472,28 @@ function renderResults(result) {
   const frac = Math.min(result.snoreScore, 100) / 100;
   ring.style.strokeDashoffset = String(527.8 * (1 - frac));
   $("statSnoring").textContent = `${pct.toFixed(0)}%`;
-  $("statEpisodes").textContent = String(result.episodes.length);
-  $("statLoudest").textContent = `${result.peakDb.toFixed(0)} dB`;
+  $("statEpisodes").textContent = String(scored.length);
+  $("statLoudest").textContent = fmtDb(result.peakDb, 0);
   $("statBreath").textContent = result.breathRatePerMin ? String(result.breathRatePerMin) : "—";
-  $("statFlags").textContent = result.possibleInterruptions
-    ? `⚠ ${result.possibleInterruptions} possible breathing interruption(s) flagged — worth raising with a clinician.`
+  const di = disturbanceIndexFor(result.possibleInterruptions, result.durationSec);
+  result.disturbanceIndex = di;
+  $("statFlags").textContent =
+    `Breathing disturbance index: ${di.toFixed(1)}/hr (${result.possibleInterruptions} flagged)` +
+    (di >= 5 ? " — above the range usually discussed with a clinician — only a sleep study can diagnose apnea." : "");
+  const clsLine = result.excludedCount
+    ? `\nClassifier: ${scored.length} snore episode(s) scored · ${result.excludedCount} excluded (${result.episodes.filter((e) => e.cls !== "snore").length} not snore${result.distantCount ? ` · ${result.distantCount} distant — possible partner` : ""})`
+    : `\nClassifier: all ${scored.length} episode(s) classified as snore, none excluded`;
+  const hrLine = result.hrSummary
+    ? `\nHeart rate (strap): avg ${result.hrSummary.avg} · min ${result.hrSummary.min} · max ${result.hrSummary.max} bpm (${result.hrSummary.count} samples)`
     : "";
   $("detailLine").textContent =
     `Time snoring: ${pct.toFixed(1)}% (${(result.snoreSec / 60).toFixed(1)} min of ${(result.durationSec / 60).toFixed(1)} min)\n` +
-    `Episodes: ${result.episodes.length}    Loudest: ${result.peakDb.toFixed(1)} dB (relative)\n` +
+    `Episodes scored: ${scored.length} of ${result.episodes.length}    Loudest: ${fmtDb(result.peakDb, 1)}\n` +
     `Breathing rate estimate: ${result.breathRatePerMin || "—"} /min\n` +
-    `Possible breathing interruptions flagged: ${result.possibleInterruptions}`;
+    `Breathing disturbance index: ${di.toFixed(1)}/hr (${result.possibleInterruptions} flagged)` +
+    clsLine + hrLine;
   drawTimeline(result);
+  drawPhaseStrip(result);
   renderEpisodes(result);
 }
 
@@ -382,7 +507,7 @@ function drawTimeline(result) {
   ctx.fillStyle = "#101418";
   ctx.fillRect(0, 0, width, height);
   if (!result || result.durationSec === 0) return;
-  for (const e of result.episodes) {
+  for (const e of result.scoredEpisodes || result.episodes) {
     const x = (width * e.startSec) / result.durationSec;
     const barH = Math.min(height - 10, Math.max(8, (e.peakDb + 60) * 1.6));
     const barW = Math.max(2, (width * e.duration) / result.durationSec);
@@ -394,20 +519,43 @@ function drawTimeline(result) {
 function renderEpisodes(result) {
   const list = $("episodeList");
   list.innerHTML = "";
+  const scored = result.scoredEpisodes || result.episodes;
+  const excluded = result.episodes.filter((e) => !scored.includes(e));
+  const clsBadgeClass = (e) => e.origin === "distant" ? "cls-distant" : `cls-${(e.cls || "snore").split("-")[0]}`;
+  const clsText = (e) => e.origin === "distant" ? `distant ${Math.round((e.conf ?? 1) * 100)}%` : `${e.cls || "snore"} ${Math.round((e.conf ?? 1) * 100)}%`;
   if (!result.episodes.length) {
     list.innerHTML = '<p class="muted">No snoring episodes detected in this recording.</p>';
   } else {
-    result.episodes.forEach((e, index) => {
+    scored.forEach((e, index) => {
       const row = document.createElement("div");
       row.className = "episode";
       const badge = document.createElement("span");
       badge.className = `badge ${e.intensity}`;
       badge.textContent = e.intensity;
       const label = document.createElement("span");
-      label.textContent = `#${index + 1} · ${(e.startSec / 60).toFixed(1)} min · ${e.duration.toFixed(1)}s · peak ${e.peakDb.toFixed(1)} dB`;
+      label.textContent = `#${index + 1} · ${(e.startSec / 60).toFixed(1)} min · ${e.duration.toFixed(1)}s · peak ${fmtDb(e.peakDb, 1)}`;
       row.append(badge, label);
       list.appendChild(row);
     });
+    if (excluded.length) {
+      const head = document.createElement("p");
+      head.className = "excluded-head";
+      head.textContent = result.distantCount
+        ? `Excluded from the score — not snore, or distant (${result.distantCount} distant episode(s) excluded — possible partner):`
+        : "Excluded from the score — classified as not snore:";
+      list.appendChild(head);
+      for (const e of excluded) {
+        const row = document.createElement("div");
+        row.className = "episode";
+        const badge = document.createElement("span");
+        badge.className = `badge ${clsBadgeClass(e)}`;
+        badge.textContent = clsText(e);
+        const label = document.createElement("span");
+        label.textContent = `${(e.startSec / 60).toFixed(1)} min · ${e.duration.toFixed(1)}s · peak ${fmtDb(e.peakDb, 1)}`;
+        row.append(badge, label);
+        list.appendChild(row);
+      }
+    }
   }
   // Keep the text, discard the audio: log points persist, the buffer goes.
   if (currentNightId && currentStarted) {
@@ -454,6 +602,8 @@ $("saveNightBtn").addEventListener("click", () => {
   const r = currentResult;
   const factors = FACTORS.filter((f) => factorInputs.get(f).checked);
   const rows = loadHistory();
+  const spo2Raw = Number($("spo2Input").value);
+  const restingRaw = Number($("restingHrInput").value);
   rows.push({
     started: (currentStarted || new Date()).toISOString(),
     durationSec: r.durationSec,
@@ -461,9 +611,18 @@ $("saveNightBtn").addEventListener("click", () => {
     rating: r.rating,
     snoreSec: r.snoreSec,
     peakDb: r.peakDb,
-    episodes: r.episodes.length,
+    episodes: (r.scoredEpisodes || r.episodes).length,
+    episodesTotal: r.episodes.length,
     breathRate: r.breathRatePerMin,
     interruptions: r.possibleInterruptions,
+    disturbanceIndex: r.disturbanceIndex ?? disturbanceIndexFor(r.possibleInterruptions, r.durationSec),
+    distantCount: r.distantCount || 0,
+    phases: r.phases ? r.phases.breakdown : null,
+    hrAvg: r.hrSummary ? r.hrSummary.avg : null,
+    hrMin: r.hrSummary ? r.hrSummary.min : null,
+    hrMax: r.hrSummary ? r.hrSummary.max : null,
+    spo2: Number.isFinite(spo2Raw) && spo2Raw >= 50 && spo2Raw <= 100 ? spo2Raw : null,
+    restingHr: Number.isFinite(restingRaw) && restingRaw >= 30 && restingRaw <= 200 ? restingRaw : null,
     factors,
     remedy: $("remedySelect").value,
     notes: $("notesField").value.trim(),
@@ -488,7 +647,7 @@ function renderHistory() {
         String(row.snoreScore),
         row.rating,
         `${pct.toFixed(1)}%`,
-        `${Number(row.peakDb).toFixed(0)} dB`,
+        fmtDb(Number(row.peakDb), 0),
         String(row.episodes),
         row.remedy || "None",
         (row.factors || []).join(", "),
@@ -517,8 +676,15 @@ function renderHistory() {
       meta.className = "history-meta";
       const title = document.createElement("strong");
       title.textContent = `${row.started.slice(0, 10)} · ${row.rating}`;
+      const vitals = [];
+      if (row.spo2) vitals.push(`SpO2 ${row.spo2}% (entered)`);
+      if (row.restingHr) vitals.push(`resting HR ${row.restingHr} (entered)`);
+      if (row.hrAvg) vitals.push(`strap HR avg ${row.hrAvg} (${row.hrMin}–${row.hrMax})`);
+      if (row.phases) vitals.push(`deep-like ${row.phases.deep}%`);
+      if (row.distantCount) vitals.push(`${row.distantCount} distant excluded`);
       meta.append(title, document.createTextNode(
-        `${pct2.toFixed(0)}% snoring · ${row.episodes} episodes · ${row.remedy || "No remedy"}`));
+        `${pct2.toFixed(0)}% snoring · ${row.episodes} episodes · ${row.remedy || "No remedy"}` +
+        (vitals.length ? ` · ${vitals.join(" · ")}` : "")));
       card.append(score, meta);
       cards.appendChild(card);
     }
@@ -552,12 +718,14 @@ function drawTrend(rows) {
 $("exportCsvBtn").addEventListener("click", () => {
   const rows = loadHistory();
   const escape = (value) => `"${String(value ?? "").replaceAll('"', '""')}"`;
-  const lines = [["started", "snore_score", "rating", "snore_sec", "peak_db", "episodes", "remedy", "factors"].join(",")];
+  const peakHeader = calibOffsetDb() !== 0 ? "peak_db_calibrated" : "peak_db_relative";
+  const lines = [["started", "snore_score", "rating", "snore_sec", peakHeader, "episodes", "disturbance_index_per_hr", "spo2_entered", "resting_hr_entered", "hr_avg_strap", "remedy", "factors"].join(",")];
   for (const row of rows) {
     lines.push([
       row.started, row.snoreScore, row.rating, Number(row.snoreSec).toFixed(1),
-      Number(row.peakDb).toFixed(1), row.episodes, escape(row.remedy || ""),
-      escape((row.factors || []).join("; ")),
+      (Number(row.peakDb) + calibOffsetDb()).toFixed(1), row.episodes,
+      row.disturbanceIndex ?? "", row.spo2 ?? "", row.restingHr ?? "", row.hrAvg ?? "",
+      escape(row.remedy || ""), escape((row.factors || []).join("; ")),
     ].join(","));
   }
   const blob = new Blob([lines.join("\n")], { type: "text/csv" });
@@ -570,10 +738,96 @@ $("exportCsvBtn").addEventListener("click", () => {
 });
 
 window.addEventListener("resize", () => {
-  if (currentResult) drawTimeline(currentResult);
+  if (currentResult) { drawTimeline(currentResult); drawPhaseStrip(currentResult); }
   renderHistory();
 });
 
+
+// ---------- calibration capture ----------
+let calibMeasuredDb = null;
+
+function refreshCalibInfo() {
+  const el = $("calibInfo");
+  if (!el) return;
+  el.textContent = calib
+    ? `Calibration stored: offset ${calib.offsetDb >= 0 ? "+" : ""}${calib.offsetDb.toFixed(1)} dB (meter ${calib.meterDb.toFixed(1)} dB vs measured ${calib.measuredDb.toFixed(1)} dB relative, ${String(calib.at).slice(0, 10)}). Loudness values now read as dB (calibrated).`
+    : "No calibration stored — loudness values are relative dB, not meter readings.";
+}
+
+$("calibBtn").addEventListener("click", async () => {
+  const status = $("calibStatus");
+  if (recording) { status.textContent = "Calibration runs on its own — stop the night recording first."; return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    status.textContent = "Microphone access needs a secure page (https or localhost).";
+    return;
+  }
+  let stream = null, ctx = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch {
+    status.textContent = "Microphone permission was denied — allow access, then start the capture again.";
+    return;
+  }
+  status.textContent = "Capturing 10 seconds — keep the steady sound playing beside the mic and read the meter now…";
+  $("calibBtn").disabled = true;
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    const chunks = [];
+    proc.onaudioprocess = (event) => chunks.push(Float32Array.from(event.inputBuffer.getChannelData(0)));
+    source.connect(proc);
+    proc.connect(ctx.destination);
+    await new Promise((resolve) => setTimeout(resolve, 10000));
+    proc.disconnect();
+    const total = chunks.reduce((a, c) => a + c.length, 0);
+    const merged = new Float32Array(total);
+    let off = 0;
+    for (const c of chunks) { merged.set(c, off); off += c.length; }
+    const samples = resampleToAnalysis(merged, ctx.sampleRate);
+    const frameLen = Math.floor(ANALYSIS_RATE * 0.1);
+    let peak = -90;
+    for (let f = 0; f + frameLen <= samples.length; f += frameLen) {
+      const d = frameFeatures(samples.slice(f, f + frameLen), ANALYSIS_RATE).dbfs;
+      if (d > peak) peak = d;
+    }
+    calibMeasuredDb = Math.round(peak * 10) / 10;
+    $("calibMeasured").textContent = `Measured relative peak: ${calibMeasuredDb.toFixed(1)} dB. Enter the meter reading from the same moments, then save.`;
+    status.textContent = "Capture done. Nothing was stored — the calibration audio is discarded.";
+  } finally {
+    if (stream) for (const t of stream.getTracks()) t.stop();
+    if (ctx) { try { await ctx.close(); } catch { /* already closed */ } }
+    $("calibBtn").disabled = false;
+  }
+});
+
+$("calibSaveBtn").addEventListener("click", () => {
+  const meter = Number($("meterInput").value);
+  if (calibMeasuredDb === null) { $("calibStatus").textContent = "Run the 10-second capture first, then save."; return; }
+  if (!Number.isFinite(meter)) { $("calibStatus").textContent = "Enter the meter reading (a number, in dB) before saving."; return; }
+  calib = {
+    offsetDb: Math.round((meter - calibMeasuredDb) * 10) / 10,
+    meterDb: meter, measuredDb: calibMeasuredDb, at: new Date().toISOString(),
+  };
+  try { localStorage.setItem(CALIB_KEY, JSON.stringify(calib)); } catch { /* storage full — calibration stays for the session */ }
+  refreshCalibInfo();
+  if (currentResult) renderResults(currentResult);
+  renderHistory();
+  $("calibStatus").textContent = "Calibration saved. Displayed loudness values now use the offset and are labelled dB (calibrated).";
+});
+
+$("calibClearBtn").addEventListener("click", () => {
+  calib = null;
+  calibMeasuredDb = null;
+  try { localStorage.removeItem(CALIB_KEY); } catch { /* ignore */ }
+  $("calibMeasured").textContent = "";
+  refreshCalibInfo();
+  if (currentResult) renderResults(currentResult);
+  renderHistory();
+  $("calibStatus").textContent = "Calibration cleared. Loudness values are relative dB again.";
+});
 
 // ---------- tab navigation ----------
 function gotoScreen(name) {
@@ -585,7 +839,7 @@ function gotoScreen(name) {
   }
   window.scrollTo({ top: 0 });
   if (name === "trends") renderHistory();
-  if (name === "results" && currentResult) drawTimeline(currentResult);
+  if (name === "results" && currentResult) { drawTimeline(currentResult); drawPhaseStrip(currentResult); }
 }
 for (const el of document.querySelectorAll("[data-goto]")) {
   el.addEventListener("click", () => gotoScreen(el.dataset.goto));
@@ -596,4 +850,4 @@ for (const el of document.querySelectorAll("[data-goto]")) {
 // above; boot restores the saved profile, or starts as Guest — the app
 // is open to anyone, with no login gate.
 restoreSession();
-refreshStorage(); renderLogLibrary();
+refreshStorage(); renderLogLibrary(); refreshCalibInfo();
