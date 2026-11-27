@@ -208,3 +208,8 @@ th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(-
 th { color: var(--muted); font-weight: 600; }
 
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* Press feedback — every tappable control visibly responds */
+.btn:active { transform: scale(0.97); }
+.record-btn:active { transform: scale(0.96); }
+.tab:active { opacity: 0.7; }

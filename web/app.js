@@ -557,6 +557,9 @@ function renderEpisodes(result) {
       }
     }
   }
+  // Take the user straight to the results — a finished night that
+  // leaves the Record screen unchanged reads as a dead button.
+  gotoScreen("results");
   // Keep the text, discard the audio: log points persist, the buffer goes.
   if (currentNightId && currentStarted) {
     saveLogPoints(currentNightId, currentStarted.toISOString(), result);
