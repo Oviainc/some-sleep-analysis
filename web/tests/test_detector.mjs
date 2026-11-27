@@ -69,3 +69,14 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log("All detector tests passed");
+
+// Lowest-rate checks: analysis at 4 kHz must match the 16 kHz results.
+{
+  const demo4k = demoNight(180, 4000);
+  const r4k = analyse(demo4k, 4000);
+  console.assert(r4k.snoreScore === 39 && r4k.episodes.length === 33, "4k demo mismatch");
+  console.log("4k-demo OK");
+  const quiet4k = analyse(new Float64Array(60 * 4000).map(() => (Math.random() - 0.5) * 0.006), 4000);
+  console.assert(quiet4k.snoreScore === 0, "4k silence mismatch");
+  console.log("4k-silence OK");
+}

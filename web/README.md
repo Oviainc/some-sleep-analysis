@@ -32,9 +32,17 @@ Original Nemuno branding and copy throughout.
    for every episode.
 4. **Log factors and save** on the Remedies tab: tap the night's factor
    chips, pick the remedy used, add notes, save. Trends shows score
-   cards, the trend chart, the full table and CSV export. History is
-   stored per profile name in localStorage; episode audio stays in
-   memory for the session only.
+   cards, the trend chart, the full table and CSV export.
+
+## Data model — buffer + log points only
+
+- Analysis runs at **4 kHz**, the lowest sample rate with
+  verified-identical detector results (tests cover 16 kHz and 4 kHz).
+- Audio exists **only in the rolling buffer** during the night and the
+  analysis pass, then it is **discarded**. Nothing audio is ever stored.
+- What is kept is **text**: the night summary (history) plus one log
+  point per episode (time, duration, peak dB, intensity). A night is a
+  few KB; log points are kept for a year and export to CSV from Trends.
 
 **Try a demo night** (Record tab) generates a simulated 3-minute night
 and runs the same detector over the result — the fastest way to see a

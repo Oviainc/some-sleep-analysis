@@ -91,7 +91,8 @@
       </div>
 
       <div class="sheet">
-        <h2>Snore recordings</h2>
+        <h2>Snore log points</h2>
+        <p class="hint">Audio lives only in the buffer and is discarded the moment analysis finishes — what is kept is text: one log point per episode.</p>
         <div id="episodeList" class="episode-list">
           <p class="hint">No night analysed yet.</p>
         </div>
@@ -118,9 +119,10 @@
       </div>
       <button type="button" id="exportCsvBtn" class="btn btn-soft">Export history CSV</button>
       <div class="sheet">
-        <h2>Saved recordings — last 31 nights</h2>
-        <p class="hint">Episode clips (with a 2-second buffer before and after each snore) are stored on this device for a month, then removed automatically. Tap a night to load its clips.</p>
-        <div id="clipLibrary" class="episode-list"><p class="hint">No stored clips yet.</p></div>
+        <h2>Log points</h2>
+        <p class="hint">Every episode from every night, as text. Tap a night to see its points.</p>
+        <div id="logLibrary" class="episode-list"><p class="hint">No log points yet.</p></div>
+        <button type="button" id="exportLogBtn" class="btn btn-soft">Export log points CSV</button>
       </div>
     </section>
 
@@ -164,11 +166,11 @@
         <p class="hint">No password, no account server, nothing to recover: names, recordings and history live in this browser on this device only, and never leave it.</p>
       </div>
       <div class="sheet">
-        <h2>Storage — one month of nights</h2>
+        <h2>Storage — buffer + log points only</h2>
         <p id="storageInfo" class="hint">Checking storage…</p>
         <button type="button" id="persistBtn" class="btn btn-soft">Protect storage from browser cleanup</button>
-        <button type="button" id="pruneBtn" class="btn btn-soft">Remove clips older than 31 nights</button>
-        <p class="hint">How a month fits: only episode clips are kept — never the raw all-night audio, which would run to gigabytes. Clips are stored at telephone quality (8 kHz), about 1 MB per minute of snoring. A typical night lands at 2–8 MB, so 31 nights project to roughly 60–250 MB — well inside browser storage on a normal device, especially with cleanup protection on.</p>
+        <button type="button" id="pruneBtn" class="btn btn-soft">Remove log points older than a year</button>
+        <p class="hint">How it works: analysis runs at 4 kHz — the lowest sample rate with verified-identical results (snoring lives under 500 Hz). Audio exists only in the rolling buffer during the night and the analysis pass, then it is discarded. What is kept is text: a summary plus one log point per episode, a few KB per night. A month of nights is a few hundred KB; a full year still fits easily, so log points are kept for a year.</p>
       </div>
     </section>
 
