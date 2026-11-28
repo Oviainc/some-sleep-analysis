@@ -3,10 +3,10 @@
 // Everything runs on the device: microphone audio lives only in the
 // buffer and is discarded after analysis; log points and history
 // never leave the browser.
-import { analyse, demoNight, snoreScoreFor, ratingFor, disturbanceIndexFor, frameFeatures } from "./detector.js?v=8";
-import { classifyEpisodes } from "./classifier.js?v=8";
-import { estimatePhases } from "./phases.js?v=8";
-import { connectHeartRate, summariseHrSamples } from "./vitals.js?v=8";
+import { analyse, demoNight, snoreScoreFor, ratingFor, disturbanceIndexFor, frameFeatures } from "./detector.js?v=9";
+import { classifyEpisodes } from "./classifier.js?v=9";
+import { estimatePhases } from "./phases.js?v=9";
+import { connectHeartRate, summariseHrSamples } from "./vitals.js?v=9";
 
 // Analysis runs at 4 kHz — the lowest sample rate with verified-identical
 // detector results (snore energy lives at 60–350 Hz with harmonics under
@@ -18,7 +18,7 @@ import { connectHeartRate, summariseHrSamples } from "./vitals.js?v=8";
 // and on the script tag in index.html, so phones fetch fresh code
 // instead of running a cached old build (the silent cause of more
 // than one "still not working" report).
-const BUILD = "2026-11-27.8";
+const BUILD = "2026-11-27.9";
 
 const ANALYSIS_RATE = 4000;
 
@@ -376,6 +376,45 @@ function formatElapsed(totalSec) {
   return `${h}:${m}:${s}`;
 }
 
+// ---------- device environment ----------
+// Three shells on iPhone cannot record, each for a named reason:
+// Chrome/Firefox/Edge iOS (Apple gives them no mic API), and in-app
+// webviews (a link opened inside a chat or mail app — the host app
+// decides, and most hosts block the mic). Real Safari records fine.
+function detectEnv() {
+  const ua = navigator.userAgent || "";
+  const ios = /iPhone|iPad|iPod/.test(ua);
+  const altShell = /CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+  const webview = ios && /AppleWebKit/.test(ua) && !/Safari\//.test(ua) && !altShell;
+  const safari = ios && /Version\//.test(ua) && /Safari\//.test(ua);
+  return { ios, altShell, webview, safari,
+           secure: window.isSecureContext === true,
+           micApi: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) };
+}
+
+function renderDeviceCheck() {
+  const box = $("deviceCheck");
+  if (!box) return;
+  const env = detectEnv();
+  const rows = [];
+  rows.push([env.secure, env.secure ? "Page is secure (https) — mic allowed by the browser" : "Page is NOT secure — mic blocked until the page is https"]);
+  if (env.ios && env.altShell) rows.push([false, "Browser shell: Chrome/Firefox/Edge on iPhone — Apple gives these no microphone. Open the link in Safari."]);
+  else if (env.webview) rows.push([false, "Opened inside another app (in-app browser) — the host app controls the mic and most block it. Use the share / open-in-Safari action, then record there."]);
+  else if (env.ios) rows.push([true, "Browser shell: Safari on iPhone — microphone supported"]);
+  else rows.push([true, "Browser shell: full browser — microphone supported"]);
+  rows.push([env.micApi, env.micApi ? "Microphone API present in this browser" : "Microphone API missing in this browser — Start cannot work here"]);
+  box.innerHTML = "";
+  for (const [ok, text] of rows) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = `${ok ? "OK —" : "BLOCKED —"} ${text}`;
+    box.appendChild(p);
+  }
+  if (env.ios && (env.altShell || env.webview) && !recording) {
+    setStatus("This browser cannot record on iPhone. Open this link in Safari — the Device check below names the blocker.");
+  }
+}
+
 // iOS: every non-Safari browser (Chrome/Firefox/Edge on iPhone) is a
 // WebKit shell, and Apple does not give those shells microphone access
 // via getUserMedia. Detect them so the message can name the real fix.
@@ -385,6 +424,13 @@ function iosAltBrowser() {
 const IOS_MIC_MSG = "This browser cannot reach the microphone on iPhone — Apple limits mic access to Safari. Open this same link in Safari and the button works.";
 
 async function startRecording() {
+  try { await startRecordingInner(); }
+  catch (err) {
+    setStatus(`Start hit a problem (${err && err.name ? err.name : "error"}${err && err.message ? `: ${err.message}` : ""}). The Device check below may name the cause.`);
+  }
+}
+
+async function startRecordingInner() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     setStatus(iosAltBrowser() ? IOS_MIC_MSG
       : "Microphone access needs a secure page (https or localhost) in a browser that supports it.");
@@ -993,6 +1039,7 @@ for (const el of document.querySelectorAll("[data-goto]")) {
 // is open to anyone, with no login gate.
 restoreSession();
 refreshStorage(); renderLogLibrary(); refreshCalibInfo();
+renderDeviceCheck();
 if ($("buildStamp")) $("buildStamp").textContent = `Build ${BUILD} · analysis at 4 kHz · audio discarded after analysis`;
 setStatus(`Ready when the room is quiet. (Build ${BUILD})`);
 fetch("version.json", { cache: "no-store" })
