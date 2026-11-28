@@ -1,0 +1,13 @@
+{
+  "name": "Nemuno — Sleep Analysis",
+  "short_name": "Nemuno",
+  "description": "Record your snoring in any browser. One button, your Snore Score in the morning, everything stays on the device.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#0b1026",
+  "theme_color": "#0b1026",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

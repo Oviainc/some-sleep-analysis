@@ -3,10 +3,10 @@
 // Everything runs on the device: microphone audio lives only in the
 // buffer and is discarded after analysis; log points and history
 // never leave the browser.
-import { analyse, demoNight, snoreScoreFor, ratingFor, disturbanceIndexFor, frameFeatures } from "./detector.js?v=9";
-import { classifyEpisodes } from "./classifier.js?v=9";
-import { estimatePhases } from "./phases.js?v=9";
-import { connectHeartRate, summariseHrSamples } from "./vitals.js?v=9";
+import { analyse, demoNight, snoreScoreFor, ratingFor, disturbanceIndexFor, frameFeatures } from "./detector.js?v=10";
+import { classifyEpisodes } from "./classifier.js?v=10";
+import { estimatePhases } from "./phases.js?v=10";
+import { connectHeartRate, summariseHrSamples } from "./vitals.js?v=10";
 
 // Analysis runs at 4 kHz — the lowest sample rate with verified-identical
 // detector results (snore energy lives at 60–350 Hz with harmonics under
@@ -18,7 +18,7 @@ import { connectHeartRate, summariseHrSamples } from "./vitals.js?v=9";
 // and on the script tag in index.html, so phones fetch fresh code
 // instead of running a cached old build (the silent cause of more
 // than one "still not working" report).
-const BUILD = "2026-11-27.9";
+const BUILD = "2026-11-27.10";
 
 const ANALYSIS_RATE = 4000;
 
@@ -1042,6 +1042,9 @@ refreshStorage(); renderLogLibrary(); refreshCalibInfo();
 renderDeviceCheck();
 if ($("buildStamp")) $("buildStamp").textContent = `Build ${BUILD} · analysis at 4 kHz · audio discarded after analysis`;
 setStatus(`Ready when the room is quiet. (Build ${BUILD})`);
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register("sw.js").catch(() => { /* app runs fine without it */ });
+}
 fetch("version.json", { cache: "no-store" })
   .then((r) => (r.ok ? r.json() : null))
   .then((v) => {
