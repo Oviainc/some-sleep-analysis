@@ -12,7 +12,7 @@ subscription. Recordings and history never leave the device.
 
 Open `web/index.html` via GitHub Pages or a local server
 (`python3 -m http.server` inside `web/`), **log in** (a local login
-created in the browser — nothing is sent anywhere), then push the one
+created in the browser, nothing is sent anywhere), then push the one
 big **Start Recording** button. Stop in the morning for the full
 report. A Demo Night button shows everything without recording.
 Details: `web/README.md`. Note: browsers only allow the microphone
@@ -30,7 +30,7 @@ on https or localhost pages, not `file://`.
 | Remedy testing | Log a remedy per night and compare scores across nights in Trends |
 | Lifestyle factors | Alcohol, congestion, late meal, side sleeping, etc. logged per night |
 | Trends & history | Score chart, history table, CSV export (history and log points) |
-| Phone by the bed | Replaced by the PC already in the house — bigger mic choice, unlimited storage, screen can be off |
+| Phone by the bed | Replaced by the PC already in the house, bigger mic choice, unlimited storage, screen can be off |
 
 \* Not a medical device. Interruption flags are a prompt to speak with a
 clinician, never a diagnosis of sleep apnea or any other condition.
@@ -44,7 +44,7 @@ pip install -r requirements.txt
 python run_nemuno.py
 ```
 
-Press **Run demo night** first — a simulated 3-minute night shows the
+Press **Run demo night** first, a simulated 3-minute night shows the
 full results, timeline, log points and history flow.
 
 ## Build a single .exe (Windows)
@@ -61,11 +61,11 @@ Copy that file anywhere and run it. Data is stored in `%APPDATA%\Nemuno`
 
 ## Project layout
 
-- `nemuno/detector.py` — detection, scoring, breathing estimates (pure numpy, fully testable)
-- `nemuno/app.py` — Windows GUI (Tkinter), recording, log points, trends
-- `nemuno/storage.py` — local SQLite history + text log points
-- `tests/test_detector.py` — synthetic snore / silence / fan / hiss tests
-- `tests/test_storage.py` — log-point round-trip + no-WAV-written tests
+- `nemuno/detector.py`, detection, scoring, breathing estimates (pure numpy, fully testable)
+- `nemuno/app.py`, Windows GUI (Tkinter), recording, log points, trends
+- `nemuno/storage.py`, local SQLite history + text log points
+- `tests/test_detector.py`, synthetic snore / silence / fan / hiss tests
+- `tests/test_storage.py`, log-point round-trip + no-WAV-written tests
 
 ## Tests
 
