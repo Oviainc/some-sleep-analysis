@@ -1,4 +1,4 @@
-# Nemuno — Sleep Analysis (Web + Windows)
+# Nemuno: Sleep Analysis (Web + Windows)
 
 A SnoreLab-style snore recorder and sleep analysis app, rebuilt for
 the **browser and Windows desktop** instead of a phone. Place a laptop
@@ -8,7 +8,7 @@ a morning report.
 All processing is **local**. No account server, no cloud, no
 subscription. Recordings and history never leave the device.
 
-## Web version — any browser (primary)
+## Web version: any browser (primary)
 
 Open `web/index.html` via GitHub Pages or a local server
 (`python3 -m http.server` inside `web/`), **log in** (a local login
