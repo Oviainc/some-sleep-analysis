@@ -1,9 +1,19 @@
 # Nemuno: Sleep Analysis (Web + Windows)
 
-A SnoreLab-style snore recorder and sleep analysis app, rebuilt for
-the **browser and Windows desktop** instead of a phone. Place a laptop
-(or the Alienware with a USB mic near the bed), press record, and get
-a morning report.
+Nemuno records a night of sleep from a laptop microphone and scores the snoring by morning, for anyone who wants a snore report without a phone app, an account or a cloud service.
+
+The repository carries no screenshot. What a morning report shows, quoted from `web/README.md`:
+
+```
+Morning report (Results tab): Snore Score dial, rating, % of the night
+snoring, loudest point, episode count, breathing-rate estimate and
+possible-interruption flags, plus a full-night chart coloured by
+intensity and a playable audio snippet for every episode.
+```
+
+Snore Score, from the table below: a 0 to 100+ score, the percent of the night snoring weighted by loudness (Quiet / Light / Loud / Epic).
+
+**Try it:** the web version runs in any browser at https://oviainc.github.io/some-sleep-analysis/ and the Windows version runs from this repository, see Run without building below.
 
 All processing is **local**. No account server, no cloud, no
 subscription. Recordings and history never leave the device.
