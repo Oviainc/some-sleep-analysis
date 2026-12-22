@@ -3,10 +3,10 @@
 // Everything runs on the device: microphone audio lives only in the
 // buffer and is discarded after analysis; log points and history
 // never leave the browser.
-import { analyse, demoNight, snoreScoreFor, ratingFor, disturbanceIndexFor, frameFeatures } from "./detector.js?v=10";
-import { classifyEpisodes } from "./classifier.js?v=10";
-import { estimatePhases } from "./phases.js?v=10";
-import { connectHeartRate, summariseHrSamples } from "./vitals.js?v=10";
+import { analyse, demoNight, snoreScoreFor, ratingFor, disturbanceIndexFor, frameFeatures } from "./detector.js?v=11";
+import { classifyEpisodes } from "./classifier.js?v=11";
+import { estimatePhases } from "./phases.js?v=11";
+import { connectHeartRate, summariseHrSamples } from "./vitals.js?v=11";
 
 // Analysis runs at 4 kHz — the lowest sample rate with verified-identical
 // detector results (snore energy lives at 60–350 Hz with harmonics under
@@ -18,7 +18,7 @@ import { connectHeartRate, summariseHrSamples } from "./vitals.js?v=10";
 // and on the script tag in index.html, so phones fetch fresh code
 // instead of running a cached old build (the silent cause of more
 // than one "still not working" report).
-const BUILD = "2026-11-27.10";
+const BUILD = "2026-12-22.11";
 
 const ANALYSIS_RATE = 4000;
 
@@ -657,9 +657,11 @@ function renderResults(result) {
   $("statBreath").textContent = result.breathRatePerMin ? String(result.breathRatePerMin) : "—";
   const di = disturbanceIndexFor(result.possibleInterruptions, result.durationSec);
   result.disturbanceIndex = di;
+  const shortNight = result.durationSec > 0 && result.durationSec < 3600
+    ? " Short night (under an hour): per-hour rates run high, read them with care." : "";
   $("statFlags").textContent =
     `Breathing disturbance index: ${di.toFixed(1)}/hr (${result.possibleInterruptions} flagged)` +
-    (di >= 5 ? " — above the range usually discussed with a clinician — only a sleep study can diagnose apnea." : "");
+    (di >= 5 ? " — above the range usually discussed with a clinician — only a sleep study can diagnose apnea." : "") + shortNight;
   const clsLine = result.excludedCount
     ? `\nClassifier: ${scored.length} snore episode(s) scored · ${result.excludedCount} excluded (${result.episodes.filter((e) => e.cls !== "snore").length} not snore${result.distantCount ? ` · ${result.distantCount} distant — possible partner` : ""})`
     : `\nClassifier: all ${scored.length} episode(s) classified as snore, none excluded`;
@@ -670,7 +672,7 @@ function renderResults(result) {
     `Time snoring: ${pct.toFixed(1)}% (${(result.snoreSec / 60).toFixed(1)} min of ${(result.durationSec / 60).toFixed(1)} min)\n` +
     `Episodes scored: ${scored.length} of ${result.episodes.length}    Loudest: ${fmtDb(result.peakDb, 1)}\n` +
     `Breathing rate estimate: ${result.breathRatePerMin || "—"} /min\n` +
-    `Breathing disturbance index: ${di.toFixed(1)}/hr (${result.possibleInterruptions} flagged)` +
+    `Breathing disturbance index: ${di.toFixed(1)}/hr (${result.possibleInterruptions} flagged)` + shortNight +
     clsLine + hrLine;
   drawTimeline(result);
   drawPhaseStrip(result);
@@ -885,7 +887,16 @@ function drawTrend(rows) {
   ctx.fillStyle = "#101418";
   ctx.fillRect(0, 0, width, height);
   const recent = rows.slice(-30);
-  if (recent.length < 2) return;
+  if (recent.length < 2) {
+    ctx.fillStyle = "#9aa7b4";
+    ctx.font = "13px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(recent.length === 1
+      ? "One night recorded — the trend line starts at two nights."
+      : "No nights yet — record a night to start the trend.", width / 2, height / 2 + 4);
+    ctx.textAlign = "left";
+    return;
+  }
   const maxScore = Math.max(100, ...recent.map((r) => r.snoreScore));
   ctx.strokeStyle = "#7fb069";
   ctx.lineWidth = 2;

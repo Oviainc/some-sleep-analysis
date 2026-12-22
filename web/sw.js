@@ -3,7 +3,7 @@
 // build always wins when online), versioned (?v=) module files are
 // cache first (their URL changes with every build), everything else
 // falls back to the network, then the cache.
-const CACHE = "nemuno-2026-11-27.10";
+const CACHE = "nemuno-2026-12-22.11";
 self.addEventListener("install", (event) => { self.skipWaiting(); });
 self.addEventListener("activate", (event) => {
   event.waitUntil(
